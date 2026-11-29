@@ -50,7 +50,7 @@ HikaruEgashira/hikaevi は常時稼働のリモート担当 (Issue → Triage �
 - 急がない作業・範囲外の技術負債・長い修正の後追いは、対象 repo に自己完結した Issue として起票し hikaevi に任せる (Triage は repo の AGENTS.md / CLAUDE.md を読む)
 - hikaevi の branch に push しない。PR の修正は Issue/PR コメントで差し戻すか、`factory:paused` を付けて引き取ってから直す
 - hikaevi が詰まっている (queue 停止、CI 赤、verification 待ちの滞留) なら、それ自体を最優先のボトルネックとして hikaevi repo を直す
-- 状況は hikaevi の Issue / workflow run と `evi.egahika.dev` の台帳で確認する
+- 状況は hikaevi の Issue / workflow run と `evi.gh-intel.com` の台帳で確認する
 
 ## DoR/DoD
 
