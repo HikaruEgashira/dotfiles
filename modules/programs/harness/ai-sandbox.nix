@@ -87,7 +87,9 @@ let
   unixSocketsToml = "{${lib.concatMapStringsSep "," (p: ''"${p}"="allow"'') unixSockets}}";
 
   # network proxy 有効時は domain も明示許可が要る。push と gh api と AWS API の最小集合。
+  # git は insteadOf で gypxy hub (loopback) を経由する
   codexDomains = [
+    "127.0.0.1"
     "github.com"
     "api.github.com"
     "*.amazonaws.com"
@@ -198,6 +200,7 @@ let
   codexArgs = [
     ''default_permissions="dev"''
     "permissions.dev.filesystem=${filesystemToml}"
+    "features.network_proxy=true"
     "permissions.dev.network={enabled=true,unix_sockets=${unixSocketsToml},domains=${codexDomainsToml}}"
     # codex は env を渡さないので、agent socket だけ明示的に通す
     "shell_environment_policy.set.SSH_AUTH_SOCK=${lib.escapeShellArg sshAuthSock}"
