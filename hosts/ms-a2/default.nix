@@ -4,7 +4,6 @@
   imports = [
     ./disko.nix
     ./gh-runner.nix
-    ./deck-cast.nix
     ./gypxy.nix
     ./claude-runner.nix
     ../../modules/nixos/telemetry.nix
