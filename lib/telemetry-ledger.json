@@ -26,10 +26,6 @@
       "status": "disabled",
       "via": "DO_NOT_TRACK"
     },
-    "ccdeck.app": {
-      "status": "blocked",
-      "via": "Google Analytics endpoint embedded; covered by the Bitwarden.app domains"
-    },
     "Claude Code URL Handler.app": {
       "status": "disabled",
       "via": "Claude Code managed settings DISABLE_TELEMETRY / DISABLE_ERROR_REPORTING",

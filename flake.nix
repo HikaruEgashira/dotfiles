@@ -69,7 +69,6 @@
       mkStudioHome = (mkHome "aarch64-darwin").extendModules {
         modules = [
           {
-            programs.cliproxyapi.hub.enable = true;
             dotfiles.browserAuth.bridge.enable = true;
           }
         ];
