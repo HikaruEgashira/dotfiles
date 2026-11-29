@@ -128,7 +128,9 @@ fi
 
 printf '%s\n' 'ok: ai-sandbox exposes only ghtkn, ssh sign agent and aws broker sockets'
 
-# network proxy 有効時も push / gh api / AWS API が通るよう domain を許可する
+# socket と domain の許可リストを読み込む proxy は Codex の既定で無効
+grep -Fq '"features.network_proxy=true"' "$source_nix"
+grep -Fq '"127.0.0.1"' "$source_nix"
 grep -Fq '"github.com"' "$source_nix"
 grep -Fq '"api.github.com"' "$source_nix"
 grep -Fq '"*.amazonaws.com"' "$source_nix"
