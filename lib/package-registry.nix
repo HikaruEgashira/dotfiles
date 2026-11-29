@@ -475,11 +475,6 @@ let
       reason = "disk-maintenance --archive の tar.zst (bsdtar は外部 zstd を呼ぶ)";
     })
     (mkEntry {
-      pkg = pkgs.git-lfs;
-      purpose = "edit";
-      reason = "Git LFS";
-    })
-    (mkEntry {
       pkg = pkgs.inetutils;
       purpose = "util";
       reason = "telnet/ftp on Darwin";

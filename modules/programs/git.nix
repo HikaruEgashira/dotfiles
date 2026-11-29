@@ -29,24 +29,10 @@ let
     else
       "!${pkgs.gh}/bin/gh auth git-credential";
 
-  # git-lfs invoked by absolute store path: hooks must survive PATH-sanitized
-  # environments that sanitize PATH
-  lfsHook =
-    name:
-    pkgs.writeShellScript "git-lfs-${name}" ''
-      exec ${pkgs.git-lfs}/bin/git-lfs ${name} "$@"
-    '';
-  lfsHookNames = [
-    "post-checkout"
-    "post-commit"
-    "post-merge"
-    "pre-push"
-  ];
 in
 {
   programs.git = {
     enable = true;
-    lfs.enable = true;
     signing = {
       format = "ssh";
       # key:: 形式で agent に委譲する (秘密鍵ファイルは読まない)
@@ -159,17 +145,7 @@ in
 
   xdg.configFile = {
     "git/hooks/pre-commit".source = preCommit;
-  }
-  // lib.listToAttrs (
-    map (name: {
-      name = "git/hooks/${name}";
-      value = {
-        source = lfsHook name;
-        # `git lfs install` previously wrote unmanaged hooks here; clobber them
-        force = true;
-      };
-    }) lfsHookNames
-  );
+  };
 
   # ~/.gitconfig overrides ~/.config/git/config; legacy keys must be unset
   home.activation.purgeStaleGitConfig = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
@@ -182,7 +158,7 @@ in
         $DRY_RUN_CMD ${pkgs.git}/bin/git config --file "$gitconfig" --unset-all "$key" || true
       fi
     done
-    # `git lfs install` writes a PATH-dependent filter.lfs here; HM owns an absolute-path copy
+    # filter.lfs left by an earlier `git lfs install` points at a removed binary
     if ${pkgs.git}/bin/git config --file "$gitconfig" --get-regexp '^filter\.lfs\.' >/dev/null 2>&1; then
       $DRY_RUN_CMD ${pkgs.git}/bin/git config --file "$gitconfig" --remove-section filter.lfs || true
     fi
