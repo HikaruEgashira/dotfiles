@@ -58,6 +58,7 @@ HikaruEgashira/hikaevi は常時稼働のリモート担当 (Issue → Triage �
 - serviceはmain pushでデプロイするtrunk based developmentを採用する
 - DoD=実装後は品質保証を実施しreleaseして動作確認するまで
 - git status cleanかつremoteと同期済みの状態をタスク完了とする
+- PR で人にレビューを依頼しない (`--reviewer` / `--add-reviewer` 禁止)。通知が相手の迷惑になる
 - ~/ghq/github.com/<owner>/<repo> で作業する
 
 ## gypxy dogfooding
