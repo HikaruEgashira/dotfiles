@@ -43,14 +43,14 @@
 
 ### hikaevi との協調
 
-HikaruEgashira/hikaevi は常時稼働のリモート担当 (Issue → Triage → Repo Assist → 本番検証、PR の Review Worker)。中央はこれを担当の 1 つとして扱い、作業を奪い合わない。
+hikaevi は常時稼働のリモート担当 (Issue → Triage → Repo Assist → 本番検証、PR の Review Worker) であり、コード `gh-intel/hikaevi` を 2 デプロイで動かす。gh-intel・plenoai は App `hikaevi-ghi` (controller `gh-intel/hikaevi`)、HikaruEgashira は App `hikaevi` (controller `HikaruEgashira/hikaevi-personal`、`gh-intel/hikaevi` の mirror) が担当する。中央はこれを担当の 1 つとして扱い、作業を奪い合わない。
 
-- 着手前に対象 Issue/PR を確認する。`factory:queued` / `ready-for-doing` / `factory:tracking` が付いている、または hikaevi[bot] の PR が開いているものは hikaevi の担当。手を出さず監査とボトルネック解消に回る
+- 着手前に対象 Issue/PR を確認する。`factory:queued` / `ready-for-doing` / `factory:tracking` が付いている、または hikaevi-ghi[bot] / hikaevi[bot] の PR が開いているものは hikaevi の担当。手を出さず監査とボトルネック解消に回る
 - ローカルで引き取る Issue には先に `factory:paused` を付けて claim する。終えたら `done:<sha>` か `done:pr-<N>` を付けて hikaevi の検証経路で close させる
 - 急がない作業・範囲外の技術負債・長い修正の後追いは、対象 repo に自己完結した Issue として起票し hikaevi に任せる (Triage は repo の AGENTS.md / CLAUDE.md を読む)
 - hikaevi の branch に push しない。PR の修正は Issue/PR コメントで差し戻すか、`factory:paused` を付けて引き取ってから直す
 - hikaevi が詰まっている (queue 停止、CI 赤、verification 待ちの滞留) なら、それ自体を最優先のボトルネックとして hikaevi repo を直す
-- 状況は hikaevi の Issue / workflow run と `evi.gh-intel.com` の台帳で確認する
+- 状況は hikaevi の Issue / workflow run と台帳で確認する。台帳は gh-intel・plenoai が `evi.gh-intel.com`、HikaruEgashira が `evi.egahika.dev`
 
 ## DoR/DoD
 
