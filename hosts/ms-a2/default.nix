@@ -3,6 +3,7 @@
 {
   imports = [
     ./disko.nix
+    ./release-canary.nix
     ./gh-runner.nix
     ./gypxy.nix
     ./claude-runner.nix
