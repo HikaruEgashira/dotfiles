@@ -3,6 +3,7 @@ _:
 {
   imports = [
     ../../modules/darwin/system.nix
+    ../../modules/darwin/org-baseline.nix
     ../../modules/darwin/nix.nix
     ../../modules/darwin/security.nix
     ../../modules/darwin/native-apps.nix

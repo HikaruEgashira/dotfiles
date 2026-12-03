@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """usage: fleet-controller.py [<scripts/fleet-controller.py> <scripts/fleet/dotfiles-apply.sh>]"""
 
+import datetime as dt
 import importlib.util
+import json
 import os
 import plistlib
 import sys
@@ -22,6 +24,209 @@ assert c.hosts_to_apply(hosts, {1}, attempts, new) == [3], "in-flight and exhaus
 
 q = c.policy_query(new)
 assert f"value = '{new}'" in q and "/var/db/dotfiles.plist" in q
+
+policies = c.baseline_policies(new)
+all_policy_names = list(policies.keys())
+assert c.POLICY_NAME in policies
+assert "org-baseline: disk encryption enabled" in policies
+assert "org-baseline: firewall enabled" in policies
+assert "org-baseline: screen lock enforced" in policies
+assert "org-baseline: automatic security updates enabled" in policies
+assert "filevault_status != 'on'" in policies["org-baseline: disk encryption enabled"]
+assert "grace_period <= 5" in policies["org-baseline: screen lock enforced"]
+assert "AutomaticCheckEnabled" in policies["org-baseline: automatic security updates enabled"]
+
+# Stale / unreported host detection (>72h or missing seen_time).
+now = dt.datetime(2026, 12, 4, 5, 0, 0, tzinfo=dt.timezone.utc)
+dispatched_at = "2026-12-04T04:00:00+00:00"
+fresh_after = "2026-12-04T04:30:00Z"
+before_dispatch = "2026-12-04T03:30:00Z"
+stale_seen = "2026-11-30T00:00:00Z"
+
+all_hosts = [
+    {"id": 1, "platform": "darwin", "seen_time": fresh_after},
+    {"id": 2, "platform": "darwin", "seen_time": stale_seen},
+    {"id": 3, "platform": "darwin", "seen_time": None},
+]
+assert c.stale_host_ids(all_hosts, now) == {2, 3}, "stale and never-seen hosts must be flagged"
+
+# Time-bounded exceptions: active vs expired.
+active_exc, expired_exc = c.partition_exceptions(
+    [
+        {"id": "EXP-ACTIVE", "host_id": 4, "policy": c.POLICY_NAME, "expires_on": "2026-12-10"},
+        {"id": "EXP-EXPIRED", "host_id": 5, "policy": c.POLICY_NAME, "expires_on": "2026-12-01"},
+        {"id": "EXP-BADDATE", "host_id": 6, "policy": c.POLICY_NAME, "expires_on": "invalid"},
+    ],
+    now.date(),
+)
+assert active_exc == {("4", c.POLICY_NAME): "EXP-ACTIVE"}
+assert [e["id"] for e in expired_exc] == ["EXP-EXPIRED", "EXP-BADDATE"]
+
+
+def make_policy_results(passing_map, failing_map=None):
+    failing_map = failing_map or {}
+    out = {}
+    for pname in all_policy_names:
+        out[pname] = {
+            "passing": [{"id": h} if isinstance(h, int) else h for h in passing_map.get(pname, [])],
+            "failing": [{"id": h} if isinstance(h, int) else h for h in failing_map.get(pname, [])],
+        }
+    return out
+
+
+# Deploy retry lifecycle is independent from control re-verification:
+# host 10: previously deploying, now fresh deploy pass -> deployed (not re-dispatched)
+# host 11: failing deploy, eligible -> dispatched (deploying)
+# host 12: failing deploy, attempts exhausted -> exhausted (not dispatched)
+# host 13: failing deploy, excepted -> skipped
+# host 14: failing deploy, stale -> skipped
+# host 15: previously deploying, deploy passing BUT stale -> stays stale (not deployed)
+# host 16: previously deploying, deploy passing BUT observation predates dispatch -> stays deploying
+deploy_hosts = [
+    {"id": 10, "platform": "darwin", "seen_time": fresh_after},
+    {"id": 11, "platform": "darwin", "seen_time": fresh_after},
+    {"id": 12, "platform": "darwin", "seen_time": fresh_after},
+    {"id": 13, "platform": "darwin", "seen_time": fresh_after},
+    {"id": 14, "platform": "darwin", "seen_time": stale_seen},
+    {"id": 15, "platform": "darwin", "seen_time": stale_seen},
+    {"id": 16, "platform": "darwin", "seen_time": before_dispatch},
+]
+to_run, dep_state = c.reconcile_deploy(
+    failing_hosts=[{"id": 11}, {"id": 12}, {"id": 13}, {"id": 14}],
+    passing_hosts=[{"id": 10}, {"id": 15}, {"id": 16}],
+    pending_host_ids=set(),
+    attempts={"12": {new: c.MAX_ATTEMPTS}},
+    deploy_state={
+        "10": {"target": new, "status": "deploying", "dispatched_at": dispatched_at},
+        "12": {"target": new, "status": "deploying", "dispatched_at": dispatched_at},
+        "15": {"target": new, "status": "deploying", "dispatched_at": dispatched_at},
+        "16": {"target": new, "status": "deploying", "dispatched_at": dispatched_at},
+    },
+    sha=new,
+    now=now,
+    all_hosts=deploy_hosts,
+    excepted_host_ids={13},
+    stale_host_set={14, 15},
+)
+assert to_run == [11], f"expected only host 11, got {to_run}"
+assert dep_state["10"]["status"] == "deployed"
+assert dep_state["11"]["status"] == "deploying"
+assert dep_state["12"]["status"] == "exhausted"
+assert dep_state["15"]["status"] == "stale"
+assert dep_state["16"]["status"] == "deploying"
+
+# Control re-verification tests (positive + negative cases):
+# host 20: deploy deployed + fresh passing on ALL 5 applicable policies -> reverified
+# host 21: deploy deployed + fresh, BUT disk encryption failing -> reverification_failed (NOT reverified)
+# host 22: deploy deployed + fresh, BUT screen lock failing -> reverification_failed (NOT reverified)
+# host 23: deploy deployed + all 5 policies passing, BUT host is stale -> stale (NOT reverified)
+# host 24: deploy deployed + all 5 policies passing, BUT observation predates dispatch -> pending_reverification
+# host 25: deploy deployed + 4 policies fresh pass, BUT 1 policy unobserved -> pending_reverification
+# host 26: deploy deployed + host seen_time fresh, BUT policy_updated_at stale -> pending_reverification
+# host 27: non-darwin host (0 applicable darwin policies) -> not_applicable (NEVER reverified)
+# host 28: previously reverified, now regressed on firewall -> reverification_failed (drops out of reverified)
+# host 29: already passing deploy (not in deploy_state), failed screen lock earlier, now all 5 fresh pass -> reverified
+reverify_hosts = [
+    {"id": 20, "platform": "darwin", "seen_time": fresh_after},
+    {"id": 21, "platform": "darwin", "seen_time": fresh_after},
+    {"id": 22, "platform": "darwin", "seen_time": fresh_after},
+    {"id": 23, "platform": "darwin", "seen_time": stale_seen},
+    {"id": 24, "platform": "darwin", "seen_time": before_dispatch},
+    {"id": 25, "platform": "darwin", "seen_time": fresh_after},
+    {"id": 26, "platform": "darwin", "seen_time": fresh_after, "policy_updated_at": stale_seen},
+    {"id": 27, "platform": "ubuntu", "seen_time": fresh_after},
+    {"id": 28, "platform": "darwin", "seen_time": fresh_after},
+    {"id": 29, "platform": "darwin", "seen_time": fresh_after},
+]
+passing_map = {
+    c.POLICY_NAME: [20, 21, 22, 23, 24, 25, 26, 28, 29],
+    "org-baseline: disk encryption enabled": [20, 22, 23, 24, 25, 26, 28, 29],
+    "org-baseline: firewall enabled": [20, 21, 22, 23, 24, 25, 26, 29],
+    "org-baseline: screen lock enforced": [20, 21, 23, 24, 26, 28, 29],
+    "org-baseline: automatic security updates enabled": [20, 21, 22, 23, 24, 25, 26, 28, 29],
+}
+failing_map = {
+    "org-baseline: disk encryption enabled": [21],
+    "org-baseline: screen lock enforced": [22],
+    "org-baseline: firewall enabled": [28],
+}
+reverify_deploy_state = {
+    str(hid): {"target": new, "status": "deployed", "dispatched_at": dispatched_at}
+    for hid in (20, 21, 22, 23, 24, 25, 26, 27)
+}
+prev_reverify_state = {
+    "28": {"target": new, "status": "reverified", "since": dispatched_at},
+    "29": {"target": new, "status": "reverification_failed", "since": dispatched_at},
+}
+rev_state = c.reconcile_control_reverification(
+    reverify_hosts,
+    make_policy_results(passing_map, failing_map),
+    prev_reverify_state,
+    reverify_deploy_state,
+    new,
+    now,
+)
+
+assert rev_state["20"]["status"] == "reverified", rev_state["20"]
+assert rev_state["21"]["status"] == "reverification_failed", rev_state["21"]
+assert rev_state["21"]["failed_policies"] == ["org-baseline: disk encryption enabled"]
+assert rev_state["22"]["status"] == "reverification_failed", rev_state["22"]
+assert rev_state["22"]["failed_policies"] == ["org-baseline: screen lock enforced"]
+assert rev_state["23"]["status"] == "stale", rev_state["23"]
+assert rev_state["24"]["status"] == "pending_reverification", rev_state["24"]
+assert rev_state["25"]["status"] == "pending_reverification", rev_state["25"]
+assert rev_state["25"]["missing_policies"] == ["org-baseline: screen lock enforced"]
+assert rev_state["26"]["status"] == "pending_reverification", rev_state["26"]
+assert rev_state["27"]["status"] == "not_applicable", rev_state["27"]
+assert rev_state["28"]["status"] == "reverification_failed", rev_state["28"]
+assert rev_state["28"]["since"] == now.isoformat()
+assert rev_state["29"]["status"] == "reverified", rev_state["29"]
+
+# Regression after reverified requires a fresh observation AFTER the regression time.
+later = now + dt.timedelta(minutes=10)
+regressed_recheck = c.reconcile_control_reverification(
+    [{"id": 28, "platform": "darwin", "seen_time": fresh_after}],
+    make_policy_results({pname: [28] for pname in all_policy_names}),
+    {"28": rev_state["28"]},
+    {},
+    new,
+    later,
+)
+assert regressed_recheck["28"]["status"] == "pending_reverification", regressed_recheck["28"]
+
+# Negative: if policy_results omits org-baseline policies and only includes deploy SHA, MUST NOT reverify.
+deploy_only_rev = c.reconcile_control_reverification(
+    [{"id": 30, "platform": "darwin", "seen_time": fresh_after}],
+    {c.POLICY_NAME: {"passing": [{"id": 30}], "failing": []}},
+    {},
+    {"30": {"target": new, "status": "deployed", "dispatched_at": dispatched_at}},
+    new,
+    now,
+)
+assert deploy_only_rev["30"]["status"] == "pending_reverification", deploy_only_rev["30"]
+assert len(deploy_only_rev["30"]["missing_policies"]) == 4
+
+# Privacy / no-PII guard on compliance summary output.
+summary = c.compliance_summary(
+    new,
+    reverify_hosts,
+    {23},
+    {c.POLICY_NAME: {"passing": 9, "failing": 0, "excepted": 0}},
+    dep_state,
+    rev_state,
+    expired_exc,
+)
+serialized = json.dumps(summary)
+assert summary["enrolled_hosts"] == 10
+assert summary["stale_hosts"] == 1
+assert summary["expired_exceptions"] == 2
+assert summary["reverified_hosts"] == 2
+assert summary["reverification_failed_hosts"] == 3
+assert summary["pending_reverification_hosts"] == 3
+assert summary["deploy_exhausted_hosts"] == 1
+assert summary["exhausted_hosts"] == 1
+for forbidden in ("email", "ip", "hostname", "username", "serial", "secret", "password", "token"):
+    assert forbidden not in serialized.lower(), f"summary must not contain {forbidden}"
 
 with open(template_path) as f:
     template = f.read()

@@ -10,12 +10,16 @@ Fleet の task は tailscale sidecar で `tag:fleet` として tailnet に入る
 
 server 構築後に使う。URL と secret 名は iac-aws `projects/device-fleet` の output が正。人が触るのはスマホだけで、それ以外は自動で進む。
 
-1. Mac: launchd daemon `org.nixos.fleet-enroll` (`modules/darwin/fleet.nix`) が、`/opt/orbit` が無い間だけ 1 時間ごとに `/_bootstrap/enroll-secret` から secret を取り、fleetd を作って入れる。log は `/var/log/fleet-enroll.log`。secret は端末に残さない。登録後、Hosts に表示され policy `dotfiles: applied approved deploy` が評価されることを確認する。
+1. Mac: launchd daemon `org.nixos.fleet-enroll` (`modules/darwin/fleet.nix`) が、`/opt/orbit` が無い間だけ 1 時間ごとに `/_bootstrap/enroll-secret` から secret を取り、fleetd を作って入れる。log は `/var/log/fleet-enroll.log`。secret は端末に残さない。登録後、Hosts に表示され policy `dotfiles: applied approved deploy` と 4 つの組織ベースライン policy (`org-baseline: disk encryption enabled` / `firewall enabled` / `screen lock enforced` / `automatic security updates enabled`) が評価されることを確認する。
 2. Android Enterprise の紐付け (1 回だけ、本人の Google アカウントが要る): スマホのブラウザで `https://fleet.tailc30b81.ts.net/_bootstrap/android/signup` を開いて Google にログインし enterprise を作る。公開するのは Google からの通知を受ける Android 用 path だけで、管理 UI/API は tailnet 内に限る。
 3. Android 端末: 既定では登録しない (`poco-f7-ultra` は既存の仕事用プロファイルがあり、Android は 1 台に 1 つしか作れない)。スマホは tailnet の ACL で守り、全端末へ届くのは posture `posture:desktop` (macOS / Linux) だけにしている。登録経路 `tag:fleet:443` は残してあるので、仕事用プロファイルの無い端末なら `https://fleet.tailc30b81.ts.net/_bootstrap/android/enroll` を端末で開き、仕事用プロファイルを作る。個人領域は管理対象外。Hosts に表示されることを確認する。
 4. 登録解除: Mac は Fleet から host を削除して fleetd を uninstall する。Android は端末の 設定 > アカウント から仕事用プロファイルを削除する。
 
 `/_bootstrap/*` は Tailscale が付ける identity が `HikaruEgashira@github` の untagged 端末の時だけ応答する。同じ端末上の AI agent の sandbox は区別できないため到達できる。返すのは enroll secret と登録用 URL だけで、admin 資格情報は返さない。
+
+## 個人設定と組織統制の境界
+
+`modules/darwin/org-baseline.nix` と `modules/darwin/security.nix` が組織共通の統制 (Firewall・更新設定の読み戻し検証) を担い、`modules/darwin/system.nix` と `home.nix` 側の個人設定から分離している。`scripts/fleet-controller.py` は未報告 host (72 時間超の `seen_time` 超過)・期限付き例外 (`exceptions.json`)・deploy 再試行状態 (`deploying` / `deployed` / `exhausted`) と統制再検証状態 (適用対象ポリシーすべてで新鮮な pass 観測がある場合のみ `reverified`) を分けて継続記録し、個人データや秘密を含まない集計だけをログに出す。Nix 個人設定を共有しないメンバー端末でも、`scripts/org-baseline-check.sh` を単独実行して個人データ・秘密を含まない準拠 JSON を確認できる。
 
 ## ms-a2 の NixOS 配布
 
