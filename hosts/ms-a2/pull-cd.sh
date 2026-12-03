@@ -29,7 +29,7 @@ if [[ -f rejected && $(cat rejected) == "$rev" ]]; then
   exit 1
 fi
 candidate=$(nix build --no-update-lock-file --out-link candidate --print-out-paths \
-  "git+file://$PWD/source?rev=$rev#nixosConfigurations.ms-a2.config.system.build.toplevel")
+  "git+file://$PWD/source?rev=$rev&shallow=1#nixosConfigurations.ms-a2.config.system.build.toplevel")
 old=$(readlink -e /run/current-system)
 [[ $old == "$(readlink -e "$profile")" ]]
 # Defer activation while shared runner jobs are executing.
