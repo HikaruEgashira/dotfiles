@@ -21,7 +21,7 @@ fi
 git -C source fetch --quiet --depth=1 "$repo" refs/heads/main
 rev=$(git -C source rev-parse 'FETCH_HEAD^{commit}')
 git -C source checkout --quiet --detach "$rev"
-if [[ -f applied && $(cat applied) == "$rev" && $(readlink -f "$profile") == "$(readlink -f /run/current-system)" ]]; then
+if [[ -f applied && $(cat applied) == "$rev" && $(/run/current-system/sw/bin/nixos-version --configuration-revision) == "$rev" && $(readlink -f "$profile") == "$(readlink -f /run/current-system)" ]]; then
   exit 0
 fi
 if [[ -f rejected && $(cat rejected) == "$rev" ]]; then
