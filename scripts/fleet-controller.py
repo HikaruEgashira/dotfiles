@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
-"""Reconcile Fleet with the dotfiles deploy branch using only Fleet Free APIs.
+"""Reconcile Fleet with the dotfiles deploy branch and org baseline policies using only Fleet Free APIs.
 
 Fleet Free has no policy-triggered scripts, so this loop does it: read the deploy
-branch (CI fast-forwards it to each green main commit), keep a policy that checks each Mac's applied commit,
-and run the apply script on Macs that fail it. With MDM on, it also keeps the DNS
-profile installed.
+branch (CI fast-forwards it to each green main commit), keep policies that verify
+each Mac's applied commit and organizational baseline posture (disk encryption,
+firewall, screen lock, automatic security updates), track unreported/stale hosts
+and time-bounded exceptions, and run + re-verify the apply script on failing Macs.
+With MDM on, it also keeps the DNS profile installed.
 
 usage: fleet-controller.py <state-dir> <api-url> <public-url> <apply-script-template> <enroll-export-path>
 """
 
+import datetime as dt
 import grp
 import json
 import os
@@ -26,27 +29,157 @@ SCRIPT_NAME = "dotfiles-apply.sh"
 DNS_PROFILE_NAME = "Encrypted DNS"
 MAX_ATTEMPTS = 3
 SCRIPT_TIMEOUT_S = 3600
+STALE_HOST_HOURS = 72
+MAX_SCREENLOCK_GRACE_S = 5
+
+ORG_BASELINE_POLICIES = {
+    "org-baseline: disk encryption enabled": (
+        "SELECT 1 WHERE EXISTS (SELECT 1 FROM mounts WHERE path = '/System/Volumes/Data') "
+        "AND NOT EXISTS (SELECT 1 FROM mounts m LEFT JOIN disk_encryption d ON d.name = m.device "
+        "WHERE m.path = '/System/Volumes/Data' "
+        "AND (d.encrypted IS NULL OR d.encrypted != 1 OR d.filevault_status != 'on'));"
+    ),
+    "org-baseline: firewall enabled": (
+        "SELECT 1 FROM alf WHERE global_state >= 1 AND stealth_enabled = 1;"
+    ),
+    "org-baseline: screen lock enforced": (
+        f"SELECT 1 FROM screenlock WHERE enabled = 1 AND grace_period >= 0 AND grace_period <= {MAX_SCREENLOCK_GRACE_S};"
+    ),
+    "org-baseline: automatic security updates enabled": (
+        "SELECT 1 WHERE (SELECT COUNT(DISTINCT key) FROM plist "
+        "WHERE path = '/Library/Preferences/com.apple.SoftwareUpdate.plist' "
+        "AND key IN ('AutomaticCheckEnabled', 'AutomaticDownload', 'CriticalUpdateInstall') "
+        "AND value = '1') = 3;"
+    ),
+}
 
 
 def policy_query(sha):
     return f"SELECT 1 FROM plist WHERE path = '/var/db/dotfiles.plist' AND key = 'rev' AND value = '{sha}';"
 
 
+def baseline_policies(sha):
+    policies = {POLICY_NAME: policy_query(sha)}
+    policies.update(ORG_BASELINE_POLICIES)
+    return policies
+
+
 def render_script(template, sha):
     return template.replace("@TARGET@", sha)
 
 
-def hosts_to_apply(failing_hosts, pending_host_ids, attempts, sha):
-    """Failing Macs without a run in flight and under the retry cap for this commit."""
+def parse_utc(value):
+    if not value:
+        return None
+    if value.endswith("Z"):
+        value = value[:-1] + "+00:00"
+    parsed = dt.datetime.fromisoformat(value)
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=dt.timezone.utc)
+    return parsed.astimezone(dt.timezone.utc)
+
+
+def stale_host_ids(hosts, now, max_age_hours=STALE_HOST_HOURS):
+    """Return IDs of enrolled hosts that have never reported or exceed the staleness SLA."""
+    stale = set()
+    for host in hosts:
+        seen = parse_utc(host.get("seen_time"))
+        if seen is None or (now - seen).total_seconds() > max_age_hours * 3600:
+            stale.add(host["id"])
+    return stale
+
+
+def partition_exceptions(raw_exceptions, now_date):
+    """Split time-bounded exceptions into active {(host_id, policy_name): id} and expired entries."""
+    active = {}
+    expired = []
+    for exc in raw_exceptions or []:
+        exp_raw = exc.get("expires_on", "")
+        try:
+            exp_date = dt.date.fromisoformat(exp_raw)
+        except ValueError:
+            expired.append(exc)
+            continue
+        if exp_date < now_date:
+            expired.append(exc)
+            continue
+        hid = exc.get("host_id")
+        policy = exc.get("policy")
+        if hid is not None and policy:
+            active[(str(hid), policy)] = exc.get("id", "unnamed")
+    return active, expired
+
+
+def hosts_to_apply(failing_hosts, pending_host_ids, attempts, sha, excluded_host_ids=None):
+    """Failing Macs without a run in flight, not excluded, and under the retry cap for this commit."""
+    excluded = excluded_host_ids or set()
     out = []
     for host in failing_hosts:
         hid = str(host["id"])
-        if host["id"] in pending_host_ids:
+        if host["id"] in pending_host_ids or host["id"] in excluded or hid in excluded:
             continue
         if attempts.get(hid, {}).get(sha, 0) >= MAX_ATTEMPTS:
             continue
         out.append(host["id"])
     return out
+
+
+def reconcile_remediation(
+    failing_hosts,
+    passing_hosts,
+    pending_host_ids,
+    attempts,
+    remediation_state,
+    sha,
+    excepted_host_ids=None,
+    stale_host_set=None,
+):
+    """Advance per-host remediation -> re-verification state and pick hosts to dispatch."""
+    excepted = {str(h) for h in (excepted_host_ids or set())}
+    stale = {str(h) for h in (stale_host_set or set())}
+    passing_ids = {str(h["id"]) for h in passing_hosts}
+    failing_ids = {str(h["id"]) for h in failing_hosts}
+    pending_ids = {str(h) for h in pending_host_ids}
+
+    new_state = {}
+    for hid, entry in (remediation_state or {}).items():
+        if entry.get("target") != sha:
+            continue
+        if hid in passing_ids:
+            new_state[hid] = {"target": sha, "status": "reverified"}
+        elif hid in failing_ids:
+            if hid in pending_ids:
+                new_state[hid] = {"target": sha, "status": "remediating"}
+            elif attempts.get(hid, {}).get(sha, 0) >= MAX_ATTEMPTS:
+                new_state[hid] = {"target": sha, "status": "exhausted"}
+            else:
+                new_state[hid] = {"target": sha, "status": "reverification_failed"}
+        else:
+            new_state[hid] = entry
+
+    to_run = hosts_to_apply(
+        failing_hosts,
+        pending_host_ids,
+        attempts,
+        sha,
+        excluded_host_ids=excepted | stale,
+    )
+    for hid in to_run:
+        new_state[str(hid)] = {"target": sha, "status": "remediating"}
+    return to_run, new_state
+
+
+def compliance_summary(sha, all_hosts, stale_ids, policy_stats, remediation_state, expired_exceptions):
+    """Build a non-PII, non-secret compliance summary for logging."""
+    return {
+        "target_sha": sha,
+        "enrolled_hosts": len(all_hosts),
+        "stale_hosts": len(stale_ids),
+        "expired_exceptions": len(expired_exceptions),
+        "reverified_hosts": sum(1 for v in remediation_state.values() if v.get("status") == "reverified"),
+        "exhausted_hosts": sum(1 for v in remediation_state.values() if v.get("status") == "exhausted"),
+        "policies": policy_stats,
+    }
 
 
 def dns_profile(doh_url):
@@ -190,19 +323,34 @@ def ensure_script_timeout(fleet):
     return config
 
 
-def ensure_policy(fleet, sha):
-    query = policy_query(sha)
-    for policy in fleet.call("GET", "/api/v1/fleet/global/policies").get("policies") or []:
-        if policy["name"] == POLICY_NAME:
-            if policy["query"] != query:
-                fleet.call("PATCH", f"/api/v1/fleet/global/policies/{policy['id']}", {"query": query})
-            return policy["id"]
+def ensure_named_policy(fleet, name, query, existing_by_name=None):
+    if existing_by_name is None:
+        policies = fleet.call("GET", "/api/v1/fleet/global/policies").get("policies") or []
+        existing_by_name = {p["name"]: p for p in policies}
+    existing = existing_by_name.get(name)
+    if existing:
+        if existing["query"] != query:
+            fleet.call("PATCH", f"/api/v1/fleet/global/policies/{existing['id']}", {"query": query})
+        return existing["id"]
     created = fleet.call(
         "POST",
         "/api/v1/fleet/global/policies",
-        {"name": POLICY_NAME, "query": query, "platform": "darwin", "description": "managed by fleet-controller"},
+        {"name": name, "query": query, "platform": "darwin", "description": "managed by fleet-controller"},
     )
     return created["policy"]["id"]
+
+
+def ensure_policy(fleet, sha):
+    return ensure_named_policy(fleet, POLICY_NAME, policy_query(sha))
+
+
+def ensure_baseline_policies(fleet, sha):
+    policies = fleet.call("GET", "/api/v1/fleet/global/policies").get("policies") or []
+    by_name = {p["name"]: p for p in policies}
+    return {
+        name: ensure_named_policy(fleet, name, query, by_name)
+        for name, query in baseline_policies(sha).items()
+    }
 
 
 def ensure_script(fleet, content):
@@ -250,6 +398,7 @@ def main(argv):
     state_dir, api_url, public_url, template_path, export_path = argv
     state_path = os.path.join(state_dir, "controller-state.json")
     state = json.loads(read(state_path, "{}"))
+    now = dt.datetime.now(dt.timezone.utc)
 
     target = deploy_sha()
     if not target:
@@ -263,18 +412,56 @@ def main(argv):
     ensure_dns_profile(fleet, config, state_dir)
     with open(template_path) as f:
         script_id = ensure_script(fleet, render_script(f.read(), target).encode())
-    policy_id = ensure_policy(fleet, target)
+    policy_ids = ensure_baseline_policies(fleet, target)
+    policy_id = policy_ids[POLICY_NAME]
 
-    failing = fleet.call("GET", f"/api/v1/fleet/hosts?policy_id={policy_id}&policy_response=failing").get("hosts") or []
+    all_hosts = fleet.call("GET", "/api/v1/fleet/hosts").get("hosts") or []
+    stale_ids = stale_host_ids(all_hosts, now)
+    raw_exceptions = json.loads(read(os.path.join(state_dir, "exceptions.json"), "[]"))
+    active_exceptions, expired_exceptions = partition_exceptions(raw_exceptions, now.date())
+
+    policy_stats = {}
+    failing = []
+    passing = []
+    for name, pid in policy_ids.items():
+        p_fail = fleet.call("GET", f"/api/v1/fleet/hosts?policy_id={pid}&policy_response=failing").get("hosts") or []
+        p_pass = fleet.call("GET", f"/api/v1/fleet/hosts?policy_id={pid}&policy_response=passing").get("hosts") or []
+        excepted = [h for h in p_fail if (str(h["id"]), name) in active_exceptions]
+        policy_stats[name] = {
+            "passing": len(p_pass),
+            "failing": len(p_fail) - len(excepted),
+            "excepted": len(excepted),
+        }
+        if name == POLICY_NAME:
+            failing = p_fail
+            passing = p_pass
+
     # 古い commit の試行回数は不要なので現在の target 分だけ残す
     attempts = {h: {target: n[target]} for h, n in state.get("attempts", {}).items() if target in n}
-    for hid in hosts_to_apply(failing, pending_hosts(fleet, script_id, [h["id"] for h in failing]), attempts, target):
+    excepted_deploy = {str(h["id"]) for h in failing if (str(h["id"]), POLICY_NAME) in active_exceptions}
+    to_run, remediation_state = reconcile_remediation(
+        failing,
+        passing,
+        pending_hosts(fleet, script_id, [h["id"] for h in failing]),
+        attempts,
+        state.get("remediation", {}),
+        target,
+        excepted_host_ids=excepted_deploy,
+        stale_host_set=stale_ids,
+    )
+    for hid in to_run:
         fleet.call("POST", "/api/v1/fleet/scripts/run", {"host_id": hid, "script_id": script_id})
         per_host = attempts.setdefault(str(hid), {})
         per_host[target] = per_host.get(target, 0) + 1
         print(f"apply {target[:7]} on host {hid} (attempt {per_host[target]})")
 
-    write_private(state_path, json.dumps({"target": target, "attempts": attempts}))
+    summary = compliance_summary(target, all_hosts, stale_ids, policy_stats, remediation_state, expired_exceptions)
+    print("compliance-summary " + json.dumps(summary, sort_keys=True))
+
+    write_private(
+        state_path,
+        json.dumps({"target": target, "attempts": attempts, "remediation": remediation_state}),
+    )
     return 0
 
 

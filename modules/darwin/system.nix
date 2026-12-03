@@ -1,14 +1,5 @@
 { lib, ... }:
 
-let
-  # 自動再起動は常駐 agent を無警告で落とすので download までに留め、適用は docs/operations.md 7.1 の手動 window で行う
-  softwareUpdate = {
-    AutomaticCheckEnabled = true;
-    AutomaticDownload = true;
-    AutomaticallyInstallMacOSUpdates = false;
-    CriticalUpdateInstall = true;
-  };
-in
 {
   system = {
     stateVersion = 6;
@@ -16,14 +7,9 @@ in
     # nix-darwin の defaults 系オプションはこのユーザーを対象にする
     primaryUser = "hikae";
 
-    # CustomSystemPreferences は root の ~/Library/Preferences に書き、実効値の /Library/Preferences には届かないため、plist path を明示して書く
+    # 自動再起動は常駐 agent を無警告で落とすため、本体 install だけは手動 window に残す (組織必須の check/download/critical は org-baseline.nix)
     activationScripts.postActivation.text = lib.mkAfter ''
-      ${lib.concatStringsSep "\n" (
-        lib.mapAttrsToList (
-          k: v:
-          "defaults write /Library/Preferences/com.apple.SoftwareUpdate ${k} -bool ${lib.boolToString v}"
-        ) softwareUpdate
-      )}
+      /usr/bin/defaults write /Library/Preferences/com.apple.SoftwareUpdate AutomaticallyInstallMacOSUpdates -bool false
     '';
   };
 
