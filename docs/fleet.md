@@ -16,3 +16,11 @@ server 構築後に使う。URL と secret 名は iac-aws `projects/device-fleet
 4. 登録解除: Mac は Fleet から host を削除して fleetd を uninstall する。Android は端末の 設定 > アカウント から仕事用プロファイルを削除する。
 
 `/_bootstrap/*` は Tailscale が付ける identity が `HikaruEgashira@github` の untagged 端末の時だけ応答する。同じ端末上の AI agent の sandbox は区別できないため到達できる。返すのは enroll secret と登録用 URL だけで、admin 資格情報は返さない。
+
+## ms-a2 の NixOS 配布
+
+ms-a2 は `ms-a2-pull-cd.timer` で公開リポジトリの `main` を直接取得する。起動の約 1 分後と前回処理終了の約 2 分後に照合する。Git が取得したコミットを固定し、その lock file で NixOS 世代を構築する。通常の配布に端末への SSH 接続は不要である。
+
+共有ジョブの稼働中や、候補から消えるサービスが現行世代で稼働中の場合は適用を延期する。試験適用後、現行のストアパス、multi-user.target、ディスパッチャー、配布タイマーを検査し、成功した世代を起動プロファイルに登録する。試験失敗時は直前の世代に戻し、同じ失敗リビジョンの再試行は次の main 更新まで抑止する。
+
+適用リビジョンは `nixos-version --configuration-revision`、起動世代は `readlink /nix/var/nix/profiles/system`、延期や失敗の理由は `journalctl -u ms-a2-pull-cd.service` で確認する。
