@@ -230,6 +230,22 @@ let
           if token=$(node "$minter" "$owner" 2>/dev/null); then export GH_TOKEN="$token"; fi ;;
       esac
     fi
+    # 個人 token の 5,000/h を担当ごとに配る (gh-intel/hikaevi#1412)。installation token に逃げた呼び出しは数えない。
+    # 担当 = Claude Code の session (ledger worker・T3 delegate を含む)。超えた担当だけが窓の空きまで待ち、
+    # GH_BUDGET_WAIT_MAX 秒 (既定 300) を超える待ちは exit 75 で返す。ほかの担当は自分の枠で動き続ける。
+    agent=''${LEDGER_AGENT:-''${CLAUDE_CODE_SESSION_ID:-}}
+    budget=${lib.escapeShellArg "${home}/ghq/github.com/HikaruEgashira/ledger/app/src/gh-budget.ts"}
+    if [ -z "''${GH_TOKEN:-}" ] && [ -n "$agent" ] && [ -f "$budget" ] && command -v bun >/dev/null 2>&1; then
+      if ! wait_s=$(bun "$budget" gate "$agent" 2>/dev/null); then
+        if [ -n "$wait_s" ] && [ "$wait_s" -le "''${GH_BUDGET_WAIT_MAX:-300}" ]; then
+          echo "gh: この担当の GitHub API 予算 (1 時間) を使い切った。''${wait_s}s 待つ (gh-intel/hikaevi#1412)" >&2
+          sleep "$wait_s"
+        elif [ -n "$wait_s" ]; then
+          echo "gh: この担当の GitHub API 予算 (1 時間) を使い切った。あと ''${wait_s}s で空く。gh の呼び出しを search / GraphQL にまとめよ (gh-intel/hikaevi#1412)" >&2
+          exit 75
+        fi
+      fi
+    fi
     exec "$real" "$@"
   '';
 
