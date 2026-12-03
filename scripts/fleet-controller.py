@@ -64,16 +64,23 @@ def baseline_policies(sha):
     return policies
 
 
+def baseline_policy_platforms(sha):
+    return {name: "darwin" for name in baseline_policies(sha)}
+
+
 def render_script(template, sha):
     return template.replace("@TARGET@", sha)
 
 
 def parse_utc(value):
-    if not value:
+    if not value or not isinstance(value, str):
         return None
     if value.endswith("Z"):
         value = value[:-1] + "+00:00"
-    parsed = dt.datetime.fromisoformat(value)
+    try:
+        parsed = dt.datetime.fromisoformat(value)
+    except ValueError:
+        return None
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=dt.timezone.utc)
     return parsed.astimezone(dt.timezone.utc)
@@ -87,6 +94,52 @@ def stale_host_ids(hosts, now, max_age_hours=STALE_HOST_HOURS):
         if seen is None or (now - seen).total_seconds() > max_age_hours * 3600:
             stale.add(host["id"])
     return stale
+
+
+def applicable_policies_for_host(host, policy_names, policy_platforms=None):
+    """Return the subset of policy_names applicable to host's platform."""
+    platforms = policy_platforms or {}
+    host_platform = (host.get("platform") or "").lower()
+    applicable = []
+    for name in policy_names:
+        policy_platform = (platforms.get(name) or "darwin").lower()
+        if not policy_platform or policy_platform == "all":
+            applicable.append(name)
+        elif not host_platform:
+            # プラットフォーム不明時は取りこぼさないよう適用対象に含める
+            applicable.append(name)
+        elif host_platform == policy_platform:
+            applicable.append(name)
+    return applicable
+
+
+def observation_time(host, policy_host=None):
+    """Return the UTC timestamp representing the policy/host observation."""
+    if host is None and policy_host is None:
+        return None
+    obs_raw = (
+        (policy_host or {}).get("policy_updated_at")
+        or (host or {}).get("policy_updated_at")
+        or (policy_host or {}).get("seen_time")
+        or (host or {}).get("seen_time")
+    )
+    return parse_utc(obs_raw)
+
+
+def is_fresh_observation(host, policy_host, now, since=None, max_age_hours=STALE_HOST_HOURS):
+    """Return True only when host check-in and policy observation are fresh and not older than since."""
+    if host is None:
+        return False
+    host_seen = parse_utc(host.get("seen_time"))
+    if host_seen is None or (now - host_seen).total_seconds() > max_age_hours * 3600:
+        return False
+    obs_time = observation_time(host, policy_host)
+    if obs_time is None or (now - obs_time).total_seconds() > max_age_hours * 3600:
+        return False
+    since_dt = parse_utc(since) if isinstance(since, str) else since
+    if since_dt is not None and obs_time < since_dt:
+        return False
+    return True
 
 
 def partition_exceptions(raw_exceptions, now_date):
@@ -124,38 +177,60 @@ def hosts_to_apply(failing_hosts, pending_host_ids, attempts, sha, excluded_host
     return out
 
 
-def reconcile_remediation(
+def reconcile_deploy(
     failing_hosts,
     passing_hosts,
     pending_host_ids,
     attempts,
-    remediation_state,
+    deploy_state,
     sha,
+    now,
+    all_hosts=None,
     excepted_host_ids=None,
     stale_host_set=None,
+    max_age_hours=STALE_HOST_HOURS,
 ):
-    """Advance per-host remediation -> re-verification state and pick hosts to dispatch."""
+    """Track deploy script retries for POLICY_NAME independently from control re-verification."""
     excepted = {str(h) for h in (excepted_host_ids or set())}
     stale = {str(h) for h in (stale_host_set or set())}
-    passing_ids = {str(h["id"]) for h in passing_hosts}
+    hosts_by_id = {str(h["id"]): h for h in (all_hosts or [])}
+    passing_by_id = {str(h["id"]): h for h in passing_hosts}
     failing_ids = {str(h["id"]) for h in failing_hosts}
     pending_ids = {str(h) for h in pending_host_ids}
 
     new_state = {}
-    for hid, entry in (remediation_state or {}).items():
+    for hid, entry in (deploy_state or {}).items():
         if entry.get("target") != sha:
             continue
-        if hid in passing_ids:
-            new_state[hid] = {"target": sha, "status": "reverified"}
+        dispatched_at = entry.get("dispatched_at")
+        base = {"target": sha}
+        if dispatched_at:
+            base["dispatched_at"] = dispatched_at
+        if hid in stale:
+            new_state[hid] = {**base, "status": "stale"}
         elif hid in failing_ids:
             if hid in pending_ids:
-                new_state[hid] = {"target": sha, "status": "remediating"}
+                new_state[hid] = {**base, "status": "deploying"}
             elif attempts.get(hid, {}).get(sha, 0) >= MAX_ATTEMPTS:
-                new_state[hid] = {"target": sha, "status": "exhausted"}
+                new_state[hid] = {**base, "status": "exhausted"}
+            elif hid in excepted:
+                new_state[hid] = {**base, "status": "excepted"}
             else:
-                new_state[hid] = {"target": sha, "status": "reverification_failed"}
+                new_state[hid] = {**base, "status": "retry_needed"}
+        elif hid in passing_by_id:
+            host = hosts_by_id.get(hid, passing_by_id[hid])
+            if is_fresh_observation(host, passing_by_id[hid], now, since=dispatched_at, max_age_hours=max_age_hours):
+                new_state[hid] = {**base, "status": "deployed"}
+            else:
+                new_state[hid] = {**base, "status": "deploying"}
         else:
-            new_state[hid] = entry
+            new_state[hid] = {**base, "status": entry.get("status", "deploying")}
+
+    for host in failing_hosts:
+        hid = str(host["id"])
+        if hid not in new_state and hid not in stale and hid not in excepted and hid not in pending_ids:
+            if attempts.get(hid, {}).get(sha, 0) >= MAX_ATTEMPTS:
+                new_state[hid] = {"target": sha, "status": "exhausted"}
 
     to_run = hosts_to_apply(
         failing_hosts,
@@ -165,19 +240,148 @@ def reconcile_remediation(
         excluded_host_ids=excepted | stale,
     )
     for hid in to_run:
-        new_state[str(hid)] = {"target": sha, "status": "remediating"}
+        new_state[str(hid)] = {"target": sha, "status": "deploying", "dispatched_at": now.isoformat()}
     return to_run, new_state
 
 
-def compliance_summary(sha, all_hosts, stale_ids, policy_stats, remediation_state, expired_exceptions):
+def reconcile_control_reverification(
+    all_hosts,
+    policy_results,
+    reverification_state,
+    deploy_state,
+    sha,
+    now,
+    stale_host_set=None,
+    policy_platforms=None,
+    max_age_hours=STALE_HOST_HOURS,
+):
+    """Mark a host reverified only when all applicable policies have fresh passing observations."""
+    stale = {
+        str(h)
+        for h in (stale_host_set if stale_host_set is not None else stale_host_ids(all_hosts, now, max_age_hours))
+    }
+    hosts_by_id = {str(h["id"]): h for h in all_hosts}
+    platforms = policy_platforms if policy_platforms is not None else baseline_policy_platforms(sha)
+    expected_policies = list(platforms.keys())
+
+    passing_by_policy = {}
+    failing_by_policy = {}
+    for name in expected_policies:
+        res = (policy_results or {}).get(name) or {}
+        passing_by_policy[name] = {str(h["id"]): h for h in (res.get("passing") or [])}
+        failing_by_policy[name] = {str(h["id"]): h for h in (res.get("failing") or [])}
+
+    tracked_ids = set()
+    for hid, entry in (reverification_state or {}).items():
+        if entry.get("target") == sha:
+            tracked_ids.add(str(hid))
+    for hid, entry in (deploy_state or {}).items():
+        if entry.get("target") == sha:
+            tracked_ids.add(str(hid))
+    for host in all_hosts:
+        hid = str(host["id"])
+        for pname in applicable_policies_for_host(host, expected_policies, platforms):
+            if hid in failing_by_policy[pname]:
+                tracked_ids.add(hid)
+                break
+
+    new_state = {}
+    for hid in sorted(tracked_ids):
+        prev_entry = (reverification_state or {}).get(hid) or {}
+        if prev_entry.get("target") != sha:
+            prev_entry = {}
+        dep_entry = (deploy_state or {}).get(hid) or {}
+        if dep_entry.get("target") != sha:
+            dep_entry = {}
+
+        since_candidates = [parse_utc(prev_entry.get("since")), parse_utc(dep_entry.get("dispatched_at"))]
+        since_dt = max((t for t in since_candidates if t is not None), default=now)
+        since_str = since_dt.isoformat()
+
+        host = hosts_by_id.get(hid)
+        if host is None:
+            new_state[hid] = {"target": sha, "status": "unobserved", "since": since_str}
+            continue
+
+        applicable = applicable_policies_for_host(host, expected_policies, platforms)
+        if not applicable:
+            new_state[hid] = {"target": sha, "status": "not_applicable", "since": since_str}
+            continue
+
+        failed_policies = []
+        missing_policies = []
+        stale_policies = []
+        for pname in applicable:
+            if hid in failing_by_policy[pname]:
+                failed_policies.append(pname)
+            elif hid in passing_by_policy[pname]:
+                if hid in stale or not is_fresh_observation(
+                    host, passing_by_policy[pname][hid], now, since=since_dt, max_age_hours=max_age_hours
+                ):
+                    stale_policies.append(pname)
+            else:
+                missing_policies.append(pname)
+
+        host_obs = observation_time(host)
+        dispatched_dt = parse_utc(dep_entry.get("dispatched_at"))
+        if hid in stale:
+            status = "stale"
+        elif failed_policies:
+            if (
+                dep_entry.get("status") == "deploying"
+                and dispatched_dt is not None
+                and (host_obs is None or host_obs < dispatched_dt)
+            ):
+                status = "pending_reverification"
+            else:
+                status = "reverification_failed"
+        elif missing_policies or stale_policies:
+            status = "pending_reverification"
+        else:
+            status = "reverified"
+
+        if prev_entry.get("status") == "reverified" and status != "reverified":
+            # 再検証済みからの劣化・陳腐化後は、劣化検知以降の新しい観測だけを合格とみなす
+            since_str = now.isoformat()
+
+        entry = {"target": sha, "status": status, "since": since_str}
+        if failed_policies:
+            entry["failed_policies"] = sorted(failed_policies)
+        if missing_policies:
+            entry["missing_policies"] = sorted(missing_policies)
+        if stale_policies:
+            entry["stale_policies"] = sorted(stale_policies)
+        new_state[hid] = entry
+
+    return new_state
+
+
+def compliance_summary(
+    sha,
+    all_hosts,
+    stale_ids,
+    policy_stats,
+    deploy_state,
+    reverification_state,
+    expired_exceptions,
+):
     """Build a non-PII, non-secret compliance summary for logging."""
+    deploy_exhausted = sum(1 for v in deploy_state.values() if v.get("status") == "exhausted")
     return {
         "target_sha": sha,
         "enrolled_hosts": len(all_hosts),
         "stale_hosts": len(stale_ids),
         "expired_exceptions": len(expired_exceptions),
-        "reverified_hosts": sum(1 for v in remediation_state.values() if v.get("status") == "reverified"),
-        "exhausted_hosts": sum(1 for v in remediation_state.values() if v.get("status") == "exhausted"),
+        "deploy_in_progress_hosts": sum(1 for v in deploy_state.values() if v.get("status") == "deploying"),
+        "deploy_exhausted_hosts": deploy_exhausted,
+        "exhausted_hosts": deploy_exhausted,
+        "reverified_hosts": sum(1 for v in reverification_state.values() if v.get("status") == "reverified"),
+        "reverification_failed_hosts": sum(
+            1 for v in reverification_state.values() if v.get("status") == "reverification_failed"
+        ),
+        "pending_reverification_hosts": sum(
+            1 for v in reverification_state.values() if v.get("status") == "pending_reverification"
+        ),
         "policies": policy_stats,
     }
 
@@ -413,39 +617,41 @@ def main(argv):
     with open(template_path) as f:
         script_id = ensure_script(fleet, render_script(f.read(), target).encode())
     policy_ids = ensure_baseline_policies(fleet, target)
-    policy_id = policy_ids[POLICY_NAME]
+    policy_platforms = baseline_policy_platforms(target)
 
     all_hosts = fleet.call("GET", "/api/v1/fleet/hosts").get("hosts") or []
     stale_ids = stale_host_ids(all_hosts, now)
     raw_exceptions = json.loads(read(os.path.join(state_dir, "exceptions.json"), "[]"))
     active_exceptions, expired_exceptions = partition_exceptions(raw_exceptions, now.date())
 
+    policy_results = {}
     policy_stats = {}
-    failing = []
-    passing = []
     for name, pid in policy_ids.items():
         p_fail = fleet.call("GET", f"/api/v1/fleet/hosts?policy_id={pid}&policy_response=failing").get("hosts") or []
         p_pass = fleet.call("GET", f"/api/v1/fleet/hosts?policy_id={pid}&policy_response=passing").get("hosts") or []
         excepted = [h for h in p_fail if (str(h["id"]), name) in active_exceptions]
+        policy_results[name] = {"passing": p_pass, "failing": p_fail}
         policy_stats[name] = {
             "passing": len(p_pass),
             "failing": len(p_fail) - len(excepted),
             "excepted": len(excepted),
         }
-        if name == POLICY_NAME:
-            failing = p_fail
-            passing = p_pass
+
+    deploy_failing = policy_results[POLICY_NAME]["failing"]
+    deploy_passing = policy_results[POLICY_NAME]["passing"]
 
     # 古い commit の試行回数は不要なので現在の target 分だけ残す
     attempts = {h: {target: n[target]} for h, n in state.get("attempts", {}).items() if target in n}
-    excepted_deploy = {str(h["id"]) for h in failing if (str(h["id"]), POLICY_NAME) in active_exceptions}
-    to_run, remediation_state = reconcile_remediation(
-        failing,
-        passing,
-        pending_hosts(fleet, script_id, [h["id"] for h in failing]),
+    excepted_deploy = {str(h["id"]) for h in deploy_failing if (str(h["id"]), POLICY_NAME) in active_exceptions}
+    to_run, deploy_state = reconcile_deploy(
+        deploy_failing,
+        deploy_passing,
+        pending_hosts(fleet, script_id, [h["id"] for h in deploy_failing]),
         attempts,
-        state.get("remediation", {}),
+        state.get("deploy", {}),
         target,
+        now,
+        all_hosts=all_hosts,
         excepted_host_ids=excepted_deploy,
         stale_host_set=stale_ids,
     )
@@ -455,12 +661,38 @@ def main(argv):
         per_host[target] = per_host.get(target, 0) + 1
         print(f"apply {target[:7]} on host {hid} (attempt {per_host[target]})")
 
-    summary = compliance_summary(target, all_hosts, stale_ids, policy_stats, remediation_state, expired_exceptions)
+    reverification_state = reconcile_control_reverification(
+        all_hosts,
+        policy_results,
+        state.get("reverification", {}),
+        deploy_state,
+        target,
+        now,
+        stale_host_set=stale_ids,
+        policy_platforms=policy_platforms,
+    )
+
+    summary = compliance_summary(
+        target,
+        all_hosts,
+        stale_ids,
+        policy_stats,
+        deploy_state,
+        reverification_state,
+        expired_exceptions,
+    )
     print("compliance-summary " + json.dumps(summary, sort_keys=True))
 
     write_private(
         state_path,
-        json.dumps({"target": target, "attempts": attempts, "remediation": remediation_state}),
+        json.dumps(
+            {
+                "target": target,
+                "attempts": attempts,
+                "deploy": deploy_state,
+                "reverification": reverification_state,
+            }
+        ),
     )
     return 0
 
