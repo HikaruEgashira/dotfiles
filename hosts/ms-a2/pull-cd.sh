@@ -37,7 +37,7 @@ if [[ -n $(systemctl list-units --type=service --state=activating,active,deactiv
   echo "Deferring $rev while shared jobs are active"
   exit 0
 fi
-"$candidate/bin/switch-to-configuration" dry-activate > plan 2>&1
+"$candidate/bin/switch-to-configuration" dry-activate >plan 2>&1
 cat plan
 # A main change can remove a live host service. Require explicit reconciliation
 # of that drift before allowing a generation switch.
@@ -50,18 +50,18 @@ while read -r unit _; do
 done < <(systemctl list-units --no-legend --plain --type=service --state=active)
 ln -s "$old" previous
 if "$candidate/bin/switch-to-configuration" test &&
-   [[ $(readlink -e /run/current-system) == "$candidate" ]] &&
-   systemctl is-active --quiet multi-user.target &&
-   systemctl is-active --quiet gh-runner-dispatcher.service &&
-   systemctl is-active --quiet ms-a2-pull-cd.timer &&
-   nix-env --profile "$profile" --set "$candidate" &&
-   "$candidate/bin/switch-to-configuration" boot; then
-  echo "$rev" > applied.tmp
+  [[ $(readlink -e /run/current-system) == "$candidate" ]] &&
+  systemctl is-active --quiet multi-user.target &&
+  systemctl is-active --quiet gh-runner-dispatcher.service &&
+  systemctl is-active --quiet ms-a2-pull-cd.timer &&
+  nix-env --profile "$profile" --set "$candidate" &&
+  "$candidate/bin/switch-to-configuration" boot; then
+  echo "$rev" >applied.tmp
   mv applied.tmp applied
   rm previous
   echo "Applied $rev $candidate"
 else
-  echo "$rev" > rejected
+  echo "$rev" >rejected
   restore
   exit 1
 fi
