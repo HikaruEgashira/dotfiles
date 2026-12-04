@@ -31,6 +31,8 @@ MAX_ATTEMPTS = 3
 SCRIPT_TIMEOUT_S = 3600
 STALE_HOST_HOURS = 72
 MAX_SCREENLOCK_GRACE_S = 5
+# Fleet stores 2000-01-01T00:00:00Z (NeverTimestamp) until a host has actually evaluated policies.
+NEVER_TIMESTAMP = dt.datetime(2000, 1, 1, tzinfo=dt.timezone.utc)
 
 ORG_BASELINE_POLICIES = {
     "org-baseline: disk encryption enabled": (
@@ -114,31 +116,38 @@ def applicable_policies_for_host(host, policy_names, policy_platforms=None):
 
 
 def observation_time(host, policy_host=None):
-    """Return the UTC timestamp representing the policy/host observation."""
-    if host is None and policy_host is None:
+    """Return the UTC policy evaluation timestamp (policy_updated_at), never seen_time."""
+    if policy_host is not None and "policy_updated_at" in policy_host:
+        obs_raw = policy_host.get("policy_updated_at")
+    elif host is not None:
+        obs_raw = host.get("policy_updated_at")
+    else:
         return None
-    obs_raw = (
-        (policy_host or {}).get("policy_updated_at")
-        or (host or {}).get("policy_updated_at")
-        or (policy_host or {}).get("seen_time")
-        or (host or {}).get("seen_time")
-    )
-    return parse_utc(obs_raw)
+    obs = parse_utc(obs_raw)
+    if obs is None or obs <= NEVER_TIMESTAMP:
+        return None
+    return obs
 
 
 def is_fresh_observation(host, policy_host, now, since=None, max_age_hours=STALE_HOST_HOURS):
-    """Return True only when host check-in and policy observation are fresh and not older than since."""
+    """Return True only when host check-in and policy evaluation timestamps are present, not future, fresh, and >= since."""
     if host is None:
         return False
     host_seen = parse_utc(host.get("seen_time"))
-    if host_seen is None or (now - host_seen).total_seconds() > max_age_hours * 3600:
+    if host_seen is None or host_seen > now or (now - host_seen).total_seconds() > max_age_hours * 3600:
         return False
     obs_time = observation_time(host, policy_host)
-    if obs_time is None or (now - obs_time).total_seconds() > max_age_hours * 3600:
+    if obs_time is None or obs_time > now or (now - obs_time).total_seconds() > max_age_hours * 3600:
         return False
-    since_dt = parse_utc(since) if isinstance(since, str) else since
-    if since_dt is not None and obs_time < since_dt:
-        return False
+    if since is not None:
+        if isinstance(since, str):
+            since_dt = parse_utc(since)
+        elif isinstance(since, dt.datetime):
+            since_dt = since.replace(tzinfo=dt.timezone.utc) if since.tzinfo is None else since.astimezone(dt.timezone.utc)
+        else:
+            since_dt = None
+        if since_dt is None or obs_time < since_dt:
+            return False
     return True
 
 
@@ -322,16 +331,17 @@ def reconcile_control_reverification(
             else:
                 missing_policies.append(pname)
 
-        host_obs = observation_time(host)
         dispatched_dt = parse_utc(dep_entry.get("dispatched_at"))
         if hid in stale:
             status = "stale"
         elif failed_policies:
-            if (
-                dep_entry.get("status") == "deploying"
-                and dispatched_dt is not None
-                and (host_obs is None or host_obs < dispatched_dt)
-            ):
+            has_fresh_post_dispatch_failure = dispatched_dt is not None and any(
+                is_fresh_observation(
+                    host, failing_by_policy[pname][hid], now, since=dispatched_dt, max_age_hours=max_age_hours
+                )
+                for pname in failed_policies
+            )
+            if dep_entry.get("status") == "deploying" and dispatched_dt is not None and not has_fresh_post_dispatch_failure:
                 status = "pending_reverification"
             else:
                 status = "reverification_failed"
