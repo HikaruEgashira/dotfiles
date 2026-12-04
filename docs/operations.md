@@ -531,6 +531,7 @@ symlink 型の clone は `ghq-clean.py` が `gh extension target` として保�
 
 ```bash
 aws sso login --sso-session hikae                            # sandbox 外の端末で実行 (90 日毎)。profile 名ではなく session 名を渡す
+aws sso login --sso-session gh-intel                         # gh-intel の Organization の Identity Center。gh-intel-management-readonly が使う
 aws sts get-caller-identity --profile default                # broker 経由で復帰を確認。再起動は不要
 launchctl print gui/$(id -u)/dev.egahika.aws-cred-agent      # broker の state
 launchctl kickstart -k gui/$(id -u)/dev.egahika.aws-cred-agent
@@ -538,7 +539,7 @@ tail -n20 ~/Library/Logs/aws-cred-agent.log
 ~/.local/bin/aws-cred-client sso-readonly | jq .Expiration   # broker 単体の疎通。allowlist 外の profile 名は exit 1
 ```
 
-sandbox 内の `aws sso login` は cache に書けず失敗する。これは仕様で、login は常に sandbox 外で行う。broker の allowlist (`sso-readonly` / `sso-admin` / `*-chain`) を増減するときは `modules/programs/aws.nix` の `sourceProfiles` と `tests/aws-cred-broker.sh` を同時に更新する。
+sandbox 内の `aws sso login` は cache に書けず失敗する。これは仕様で、login は常に sandbox 外で行う。broker の allowlist (read 系の `sso-readonly` / `sisaku-security-readonly-sso` / `gh-intel-management-readonly-sso`、特権の `sso-admin` / `*-chain`) を増減するときは `modules/programs/aws.nix` の `agents` と `tests/aws-cred-broker.sh` を同時に更新する。
 
 ### 4.10 telemetry-audit が未分類の tool を報告した
 
