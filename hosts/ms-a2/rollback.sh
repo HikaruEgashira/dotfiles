@@ -18,7 +18,9 @@ fi
 [[ $(cat rollback-seen) != "$want" ]] || exit 0
 
 echo "Rollback requested by $want"
-systemctl stop ms-a2-pull-cd.service ms-a2-pull-cd.timer
+# Only the in-flight trial stops; the timer keeps running and the rejected
+# marker below keeps it from re-applying the rolled-back revision.
+systemctl stop ms-a2-pull-cd.service
 nv=/run/current-system/sw/bin/nixos-version
 rev=$($nv --configuration-revision || true)
 [[ -n $rev ]] && echo "$rev" >"$state/rejected"
@@ -30,7 +32,9 @@ if [[ -L $state/previous ]]; then
 else
   nix-env --profile "$profile" --rollback
 fi
-"$(readlink -f "$profile")/bin/switch-to-configuration" switch
 echo "$want" >rollback-seen
-systemctl start ms-a2-pull-cd.timer
-echo "Rolled back from $rev to $($nv --configuration-revision)"
+# The older generation may not define this unit, and switching stops units it
+# lacks. Run the switch in its own transient unit so it is not killed midway.
+systemd-run --unit="ms-a2-rollback-switch-$(date +%s)" --collect --no-block \
+  "$(readlink -f "$profile")/bin/switch-to-configuration" switch
+echo "Rolling back from $rev"
