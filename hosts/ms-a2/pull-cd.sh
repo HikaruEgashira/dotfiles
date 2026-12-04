@@ -32,10 +32,21 @@ candidate=$(nix build --no-update-lock-file --out-link candidate --print-out-pat
   "git+file://$PWD/source?rev=$rev&shallow=1#nixosConfigurations.ms-a2.config.system.build.toplevel")
 old=$(readlink -e /run/current-system)
 [[ $old == "$(readlink -e "$profile")" ]]
-# Defer activation while shared runner jobs are executing.
+# Prefer a quiet moment, but never starve: shared jobs run almost continuously,
+# and an unbounded wait kept ms-a2 on a stale generation for days. Jobs are
+# transient systemd-run units, which switch-to-configuration leaves running, so
+# activation proceeds once the revision has waited max_defer seconds.
+max_defer=${MS_A2_PULL_CD_MAX_DEFER:-180}
+if [[ ! -f deferred || $(head -n1 deferred) != "$rev" ]]; then
+  printf '%s\n%s\n' "$rev" "$(date +%s)" >deferred
+fi
+waited=$(($(date +%s) - $(sed -n 2p deferred)))
 if [[ -n $(systemctl list-units --type=service --state=activating,active,deactivating --no-legend 'gh-job-*') ]]; then
-  echo "Deferring $rev while shared jobs are active"
-  exit 0
+  if ((waited < max_defer)); then
+    echo "Deferring $rev while shared jobs are active (${waited}s of ${max_defer}s)"
+    exit 0
+  fi
+  echo "Activating $rev alongside shared jobs after ${waited}s"
 fi
 "$candidate/bin/switch-to-configuration" dry-activate >plan 2>&1
 cat plan
