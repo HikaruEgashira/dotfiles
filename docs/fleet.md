@@ -27,4 +27,6 @@ ms-a2 は `ms-a2-pull-cd.timer` で公開リポジトリの `main` を直接取�
 
 共有ジョブの稼働中は同じコミットについて最大 180 秒 (`MS_A2_PULL_CD_MAX_DEFER`) だけ適用を延期し、超えたらジョブと並行して適用する。ジョブは systemd-run の transient unit であり、世代切り替えでは停止しない。上限のない延期は、ジョブが途切れない ms-a2 を古い世代に留め続けた。候補から消えるサービスが現行世代で稼働中の場合も適用を延期する。試験適用後、現行のストアパス、multi-user.target、ディスパッチャー、配布タイマーを検査し、成功した世代を起動プロファイルに登録する。取得・ビルド・dry-activate の失敗は次のタイマー実行で再試行する。試験適用、ヘルスチェック、起動プロファイルの設定、または起動構成の書き込みに失敗すると、対象コミットを `rejected` に記録して直前の世代を復元する。タイマーは同じコミットの再適用を抑止し、main が更新されると新しいコミットを処理する。
 
+緊急時は `ms-a2-rollback` ブランチに新しいコミットを push する (例: `git push origin +HEAD:ms-a2-rollback --force` を空コミットで行う)。`ms-a2-rollback.timer` が約 15 秒ごとにブランチを照合し、前回と異なる先頭を見つけると配布タイマーを止め、ビルドなしで直前の世代へ切り替え、現行リビジョンを `rejected` に記録する。初回の照合は既存の先頭を記録するだけで切り替えない。配布は main が更新されるまで再開しない。
+
 適用リビジョンは `nixos-version --configuration-revision`、起動世代は `readlink /nix/var/nix/profiles/system`、延期や失敗の理由は `journalctl -u ms-a2-pull-cd.service` で確認する。
