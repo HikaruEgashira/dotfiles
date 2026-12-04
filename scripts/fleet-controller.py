@@ -612,7 +612,6 @@ def main(argv):
     state_dir, api_url, public_url, template_path, export_path = argv
     state_path = os.path.join(state_dir, "controller-state.json")
     state = json.loads(read(state_path, "{}"))
-    now = dt.datetime.now(dt.timezone.utc)
 
     target = deploy_sha()
     if not target:
@@ -630,25 +629,33 @@ def main(argv):
     policy_platforms = baseline_policy_platforms(target)
 
     all_hosts = fleet.call("GET", "/api/v1/fleet/hosts").get("hosts") or []
+
+    policy_results = {}
+    for name, pid in policy_ids.items():
+        p_fail = fleet.call("GET", f"/api/v1/fleet/hosts?policy_id={pid}&policy_response=failing").get("hosts") or []
+        p_pass = fleet.call("GET", f"/api/v1/fleet/hosts?policy_id={pid}&policy_response=passing").get("hosts") or []
+        policy_results[name] = {"passing": p_pass, "failing": p_fail}
+
+    deploy_failing = policy_results[POLICY_NAME]["failing"]
+    deploy_passing = policy_results[POLICY_NAME]["passing"]
+    in_flight = pending_hosts(fleet, script_id, [h["id"] for h in deploy_failing])
+
+    # Capture reference time after Fleet API reads so reports landing during API calls are not rejected as future.
+    now = dt.datetime.now(dt.timezone.utc)
     stale_ids = stale_host_ids(all_hosts, now)
     raw_exceptions = json.loads(read(os.path.join(state_dir, "exceptions.json"), "[]"))
     active_exceptions, expired_exceptions = partition_exceptions(raw_exceptions, now.date())
 
-    policy_results = {}
     policy_stats = {}
-    for name, pid in policy_ids.items():
-        p_fail = fleet.call("GET", f"/api/v1/fleet/hosts?policy_id={pid}&policy_response=failing").get("hosts") or []
-        p_pass = fleet.call("GET", f"/api/v1/fleet/hosts?policy_id={pid}&policy_response=passing").get("hosts") or []
+    for name, res in policy_results.items():
+        p_fail = res["failing"]
+        p_pass = res["passing"]
         excepted = [h for h in p_fail if (str(h["id"]), name) in active_exceptions]
-        policy_results[name] = {"passing": p_pass, "failing": p_fail}
         policy_stats[name] = {
             "passing": len(p_pass),
             "failing": len(p_fail) - len(excepted),
             "excepted": len(excepted),
         }
-
-    deploy_failing = policy_results[POLICY_NAME]["failing"]
-    deploy_passing = policy_results[POLICY_NAME]["passing"]
 
     # 古い commit の試行回数は不要なので現在の target 分だけ残す
     attempts = {h: {target: n[target]} for h, n in state.get("attempts", {}).items() if target in n}
@@ -656,7 +663,7 @@ def main(argv):
     to_run, deploy_state = reconcile_deploy(
         deploy_failing,
         deploy_passing,
-        pending_hosts(fleet, script_id, [h["id"] for h in deploy_failing]),
+        in_flight,
         attempts,
         state.get("deploy", {}),
         target,
