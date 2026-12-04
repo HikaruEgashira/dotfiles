@@ -30,4 +30,35 @@
       Unit = "ms-a2-pull-cd.service";
     };
   };
+
+  systemd.services.ms-a2-rollback = {
+    description = "Roll ms-a2 back to the previous generation on request";
+    after = [ "network-online.target" ];
+    wants = [ "network-online.target" ];
+    restartIfChanged = false;
+    path = with pkgs; [
+      coreutils
+      git
+      nix
+      systemd
+    ];
+    serviceConfig = {
+      Type = "oneshot";
+      StateDirectory = "ms-a2-rollback";
+      StateDirectoryMode = "0700";
+      WorkingDirectory = "/var/lib/ms-a2-rollback";
+      UMask = "0077";
+      TimeoutStartSec = "5min";
+    };
+    script = builtins.readFile ./rollback.sh;
+  };
+  systemd.timers.ms-a2-rollback = {
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnBootSec = "30s";
+      OnUnitInactiveSec = "15s";
+      AccuracySec = "1s";
+      Unit = "ms-a2-rollback.service";
+    };
+  };
 }
