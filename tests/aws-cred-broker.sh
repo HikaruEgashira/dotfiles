@@ -9,7 +9,7 @@ aws_nix="$root/modules/programs/aws.nix"
 # read 系 profile は sandbox が届く broker、特権 profile は sandbox が届かない別 socket の broker だけが返す
 grep -Fq 'label = "dev.egahika.aws-cred-agent";' "$aws_nix"
 grep -Fq 'label = "dev.egahika.aws-cred-admin-agent";' "$aws_nix"
-for p in sso-readonly sisaku-security-readonly-sso; do
+for p in sso-readonly sisaku-security-readonly-sso gh-intel-management-readonly-sso; do
   # shellcheck disable=SC2016 # Match the literal Nix interpolation.
   grep -Fq 'credential_process = ${client} '"$p" "$aws_nix"
 done

@@ -2,7 +2,7 @@
 
 ## 決定
 
-claude / codex の sandbox には `~/.aws/config` だけを読ませ、`~/.aws/sso` `~/.aws/cli` `~/.aws/credentials` `~/.aws/login` は read / write とも deny する。sandbox で使う profile は `credential_process = ~/.local/bin/aws-cred-client <source-profile>` とし、client は `~/.cache/aws-cred/agent.sock` の常駐 broker (`dev.egahika.aws-cred-agent`, `modules/programs/aws/broker.py`) に profile 名を 1 行送る。broker は allowlist (`sso-readonly` / `sso-admin` / `seccamp-src` と `*-chain` 3 つ) 内だけ host の `aws configure export-credentials --format process` を実行し、出力をそのまま返す。role chain (`iac-aws-apply`, `artex-microvm`, `seccamp-lab-apply`) も host 側の `*-chain` profile が `sso-admin` を source に assume し、sandbox には結果の STS credential だけが渡る。
+claude / codex の sandbox には `~/.aws/config` だけを読ませ、`~/.aws/sso` `~/.aws/cli` `~/.aws/credentials` `~/.aws/login` は read / write とも deny する。sandbox で使う profile は `credential_process = ~/.local/bin/aws-cred-client <source-profile>` とし、client は `~/.cache/aws-cred/agent.sock` の常駐 broker (`dev.egahika.aws-cred-agent`, `modules/programs/aws/broker.py`) に profile 名を 1 行送る。read 系の broker は allowlist (`sso-readonly` / `sisaku-security-readonly-sso` / `gh-intel-management-readonly-sso`)、特権の broker は別 socket で (`sso-admin` と `*-chain` 3 つ) 内だけ host の `aws configure export-credentials --format process` を実行し、出力をそのまま返す。role chain (`iac-aws-apply`, `artex-microvm`, `seccamp-lab-apply`) も host 側の `*-chain` profile が `sso-admin` を source に assume し、sandbox には結果の STS credential だけが渡る。
 
 ## 根拠
 

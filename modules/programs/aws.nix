@@ -29,6 +29,7 @@ let
       profiles = [
         "sso-readonly"
         "sisaku-security-readonly-sso"
+        "gh-intel-management-readonly-sso"
       ];
     };
     aws-cred-admin-agent = {
@@ -117,6 +118,12 @@ in
         sso_region = ap-northeast-1
         sso_registration_scopes = sso:account:access
 
+        # gh-intel の Organization の Identity Center (management 596718484395、landing-zone management/identity_center.tf)。
+        [sso-session gh-intel]
+        sso_start_url = https://d-95679d594a.awsapps.com/start
+        sso_region = ap-northeast-1
+        sso_registration_scopes = sso:account:access
+
         # host 専用 source。sandbox では ~/.aws/sso が deny されるため直接使えない。
         [profile sso-readonly]
         region = ap-northeast-1
@@ -140,6 +147,18 @@ in
         [profile sisaku-security-readonly]
         region = ap-northeast-1
         credential_process = ${client} sisaku-security-readonly-sso
+
+        # gh-intel の management の ReadOnlyAccess。organization trail (CloudWatch Logs /gh-intel/organization-trail) を読む。
+        # permission set が secret・SSM・kms:Decrypt を拒否し、ReadOnlyAccess は sts:AssumeRole を含まない (gh-intel/landing-zone#365)。
+        [profile gh-intel-management-readonly-sso]
+        region = ap-northeast-1
+        sso_session = gh-intel
+        sso_account_id = 596718484395
+        sso_role_name = ReadOnlyAccess
+
+        [profile gh-intel-management-readonly]
+        region = ap-northeast-1
+        credential_process = ${client} gh-intel-management-readonly-sso
 
         # `default` = Identity Center ReadOnlyAccess permission set (長期 AKIA なし)。
         [default]
