@@ -19,7 +19,7 @@ server 構築後に使う。URL と secret 名は iac-aws `projects/device-fleet
 
 ## 個人設定と組織統制の境界
 
-`modules/darwin/org-baseline.nix` と `modules/darwin/security.nix` が組織共通の統制 (Firewall・更新設定の読み戻し検証) を担い、`modules/darwin/system.nix` と `home.nix` 側の個人設定から分離している。`scripts/fleet-controller.py` は未報告 host (72 時間超の `seen_time` 超過)・期限付き例外 (`exceptions.json`)・deploy 再試行状態 (`deploying` / `deployed` / `exhausted`) と統制再検証状態 (適用対象ポリシーすべてで新鮮な pass 観測がある場合のみ `reverified`) を分けて継続記録し、個人データや秘密を含まない集計だけをログに出す。Nix 個人設定を共有しないメンバー端末でも、`scripts/org-baseline-check.sh` を単独実行して個人データ・秘密を含まない準拠 JSON を確認できる。
+`modules/darwin/org-baseline.nix` と `modules/darwin/security.nix` が組織共通の統制 (Firewall・更新設定の読み戻し検証) を担い、`modules/darwin/system.nix` と `home.nix` 側の個人設定から分離している。`scripts/fleet-controller.py` は未報告 host (72 時間超の `seen_time` 超過)・期限付き例外 (`exceptions.json`)・deploy 再試行状態 (`deploying` / `deployed` / `exhausted`) と統制再検証状態を分けて継続記録し、個人データや秘密を含まない集計だけをログに出す。再検証は Fleet がポリシー報告時に更新する `policy_updated_at` だけを評価証跡に使い (`seen_time` へのフォールバックを禁止)、`seen_time` 超過は `stale`、非 `deploying` 時の失敗または `deploying` 中の是正後失敗観測は `reverification_failed` とし、pass 観測で `policy_updated_at` が欠損・期限切れ・未来・是正前の場合や `deploying` 中に是正後の失敗観測がまだ無い場合は `pending_reverification` に保ち、適用対象ポリシーすべてで有効な pass 観測がある場合のみ `reverified` とする。Fleet Free API にはポリシー個別の評価時刻がないため、全適用ポリシーが一括評価される host 単位の `policy_updated_at` を証跡として扱う。Nix 個人設定を共有しないメンバー端末でも、`scripts/org-baseline-check.sh` を単独実行して個人データ・秘密を含まない準拠 JSON を確認できる。
 
 ## ms-a2 の NixOS 配布
 
