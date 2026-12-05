@@ -15,6 +15,7 @@ from urllib.parse import urlencode
 NAME = r"(?:@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*"
 VERSION = r"[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.+-]+)?"
 HOST = "sca.gh-intel.com"
+NPM = "@npmCli@"
 
 
 def require(condition, reason):
@@ -91,7 +92,7 @@ def main():
     with tempfile.TemporaryDirectory() as directory:
         cache = Path(directory) / "cache"
         env = {k: v for k, v in os.environ.items() if not k.lower().startswith("npm_config_")}
-        npm = ["npm", "--userconfig", os.devnull, "--globalconfig", str(cache / "empty.npmrc"), "--offline", "--ignore-scripts", "--no-audit", "--no-fund", "--cache", str(cache)]
+        npm = [NPM, "--userconfig", os.devnull, "--globalconfig", str(cache / "empty.npmrc"), "--offline", "--ignore-scripts", "--no-audit", "--no-fund", "--cache", str(cache)]
         for name, version, integrity in packages:
             data = get("registry.npmjs.org", archive(name, version), {}, 64 * 2**20)
             require(hashlib.sha512(data).digest() == base64.b64decode(integrity[7:], validate=True), "tarball digest mismatch")

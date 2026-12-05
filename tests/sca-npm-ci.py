@@ -14,6 +14,7 @@ from unittest.mock import patch
 spec = importlib.util.spec_from_file_location("installer", Path(__file__).resolve().parents[1] / "scripts/sca-npm-ci.py")
 installer = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(installer)
+installer.NPM = "npm"
 
 
 class Replay(unittest.TestCase):
