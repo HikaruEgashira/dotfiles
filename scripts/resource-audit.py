@@ -11,7 +11,7 @@ import sys
 import time
 
 
-HISTORY_LIMIT = 7 * 24 * 4
+HISTORY_LIMIT = 7 * 24 * 6
 REMINDER_SECONDS = 6 * 3600
 PRESSURE = {"1": "normal", "2": "warning", "4": "critical"}
 
