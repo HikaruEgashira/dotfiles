@@ -15,7 +15,7 @@
 | flake gate       | `nix flake check ~/dotfiles --accept-flake-config` | formatter + eval + apps + checks                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | inputs 更新      | `cd ~/dotfiles && nix run .#update`                | 全 inputs を latest に bump + substitutable gate (1.3)。`-- --activate` で適用。週次 GH Actions は同じ gate を通した変更だけを main に直接 push。手動更新は検証後に commit / push する                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | cache 検査       | `cd ~/dotfiles && nix run .#substitutable-gate`    | 現 lock で darwin system + home activation の閉包に cache.nixos.org から取れない package が無いことを確認する (1.3)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| 容量 maintenance | `~/dotfiles/scripts/disk-maintenance.sh --dry-run` | tombstone (退役 tool の state、`~/ghq` 配下の `.pnpm-store`) は毎回消し、artex / containers / `Documents/Codex` の大きさを週次で `~/.local/state/disk-maintenance/sizes.tsv` に記録する。空き率が 10% 未満のときだけ nix GC (30d より古い世代込み) → optimise → キャッシュ (artex `import/` 含む) → Codex 旧 release → artex deploy 世代 (`backups/` `deploy-staging/` の新しい 2 つ以外) → ゴミ箱 → podman (未使用 image/container、30 日起動の無い VM) の順に回収して目標に届いた時点で止まる。launchd は 6h 毎 + login 時。実削除は `--dry-run` を外す。手元に要らない大物は `--archive PATH` で S3 へ (7.2) |
+| 容量 maintenance | `~/dotfiles/scripts/disk-maintenance.sh --dry-run` | tombstone (退役 tool の state、`~/ghq` 配下の `.pnpm-store`) は毎回消し、artex / containers / Codex / oMLX (§7) の大きさを週次で `~/.local/state/disk-maintenance/sizes.tsv` に記録する。空き率が 10% 未満のときだけ nix GC (30d より古い世代込み) → optimise → キャッシュ (artex `import/` 含む) → Codex 旧 release → artex deploy 世代 (`backups/` `deploy-staging/` の新しい 2 つ以外) → ゴミ箱 → podman (未使用 image/container、30 日起動の無い VM) の順に回収して目標に届いた時点で止まる。launchd は 6h 毎 + login 時。実削除は `--dry-run` を外す。手元に要らない大物は `--archive PATH` で S3 へ (7.2) |
 | ghq clone 棚卸し | `~/dotfiles/scripts/ghq-clean.py --dry-run`        | clone root と upstream 無し branch / local-only commit を表示し、どちらかがある clone は `--allow-unpushed` を付けない限り保護する。定期実行も dry-run のみ。詳細と明示削除手順は 7.3                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | 同期実績         | `tail -n5 ~/.cache/dotfiles-sync/metrics.jsonl`    | `outcome / wall_s / head_before / head_after / xdg_drift / pending`。`pending=yes` は「OS 層の build は通ったが未適用」を意味する (ユーザー層は sync が適用済み)。適用は `nix run .#switch`                                                                                                                                                                                                                                                                                                                                                                                                                     |
 
@@ -647,6 +647,20 @@ ghauth                                # unlock と必要なら device flow
 
 ## 7. 容量
 
+Mac ではログイン時と以降 15 分毎に `dev.egahika.resource-audit` が測定する。メモリ圧力は `kern.memorystatus_vm_pressure_level` の 1 が normal、2 が warning、4 が critical。取得失敗や未知の値は unknown になる。`memory_pressure -Q` の空き率は参考値として別に記録する。ディスク空き率は監査と回収の両方で `df -Pk "$HOME"` の Available ÷ 1024-blocks を使う。9.99% は回収対象、10% は目標達成。
+
+```sh
+python3 -I ~/dotfiles/scripts/resource-audit.py --dry-run          # 今の測定値だけを表示
+tail -n 4 "${XDG_STATE_HOME:-$HOME/.local/state}/resource-audit/history.jsonl"
+launchctl print "gui/$(id -u)/dev.egahika.resource-audit" | grep -E 'state =|runs =|last exit code'
+launchctl print "gui/$(id -u)/dev.egahika.disk-maintenance" | grep -E 'state =|runs =|last exit code'
+tail -n 20 ~/.cache/disk-maintenance.{log,err}
+```
+
+メモリ圧力の warning / critical はアクティビティモニタの「メモリ」で確認する。その時点の RSS 上位 5 プロセスの会計名を `top_rss_names` に残す。ディスク空き 10% 未満では上記の回収ジョブとログを確認し、候補の再確認には `~/dotfiles/scripts/disk-maintenance.sh --dry-run` を使う。監査の定期測定はディレクトリを走査しない。
+
+履歴は直近 672 件 (15 分間隔で 7 日分)。ディレクトリは 0700、ファイルは 0600。`time` は Unix 秒、`null` は診断値の欠測を表す。メモリ圧力またはディスク容量を取得できない場合も通知する。同じ理由の通知は 6 時間に 1 回で、warning から critical への悪化は次の測定で通知する。`notification_failed` は通知コマンドの失敗を示し、次の測定で再試行する。
+
 ディスクの回収は `scripts/disk-maintenance.sh` の ladder が担う。再び詰まったら ladder が `report_candidates` で候補を出す。
 
 | 回収経路                            | 対象                                                                                                                                                                                                 |
@@ -657,9 +671,11 @@ ghauth                                # unlock と必要なら device flow
 | `--archive PATH`                    | 唯一のコピーだが手元に要らないもの (Codex 作業 dir、旧 workspace)。7.2                                                                                                                               |
 | OS (sudo)                           | 適用待ち macOS 更新 (Preboot `cryptex1/proposed`)。7.1                                                                                                                                               |
 
-artex の `pg/` と `~/.local/share/containers` (podman machine の VM disk) は消さない。代わりに `sizes.tsv` に `日付<TAB>artex<TAB>containers<TAB>Documents/Codex` (KiB) を 7 日毎に追記し、前回記録より増えた項目を毎回の log に `増加:` として出す。
+6 時間毎の回収ジョブで `~/.local/share/artex`、`~/.local/share/containers`、`~/Documents/Codex`、`~/.omlx/models`、`~/.omlx/cache` のサイズを測る。`~/.local/state/disk-maintenance/sizes.tsv` に日付とこの順の 5 列 (KiB) を 7 日毎に追記する。未導入などで取得できないサイズは `NA`。前回記録と今回の両方に数値がある列だけを比較し、増えた項目を回収ログの `増加:` 行に出す。旧形式の 3 列もそのまま読める。oMLX はモデル本体とキャッシュのどちらが増えたかを、この 2 列で確認する。oMLX の両ディレクトリ、artex の `pg/`、containers の VM disk はサイズ測定だけを行う。
 
 nix 段は `nix-collect-garbage --delete-older-than 30d` 1 本で、`~/.local/state/nix/profiles/*` の古い generation を消してから未参照 path を回収する。
+
+キャッシュ段の `~/.cache/uv` は `uv cache prune --offline --no-config --cache-dir "$HOME/.cache/uv"` で未参照分を回収する。uv 自身が参照と使用状況を判定する。`--dry-run` では実行予定のコマンドを表示する。
 
 `--dry-run` は空き率が目標以上でも、`Documents/Codex/YYYY-MM-DD` のうち 30 日より古いものを archive 候補として表示する。`~/ghq/**/packages/*/.local` は目標未達時の候補に出すだけで、削除は repo 側に任せる。
 
