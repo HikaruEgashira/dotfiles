@@ -390,6 +390,7 @@ Chrome 拡張 (mac-studio) --POST /v1/request--> approver (macbook-air, tailscal
 - パスワード: 拡張のボタンか `Alt+Shift+L` で、そのタブの origin に対する要求を出す
 - 承認ページには要求元の host、サイトの origin、候補のアカウントが出る。90 秒で期限切れ
 - 通知は第三者の push (ntfy, FCM) を通さない。スマホの承認アプリが tailnet 越しに `GET /v1/events` (Server-Sent Events) を購読し、`approval` (`id`, `title`, `body`, `url`, `expires`) と `resolved` (`id`) を受け取る。接続時には保留中の要求も流す
+- approver は TCP を listen せず、0700 の `~/.local/state/browser-auth/approver.sock` (Unix socket) だけで待ち受け、`tailscale serve` が `unix:` target で向ける。接続ごとに kernel の peer pid から相手の実行 file を引き、`tailscaled` 以外の接続は `X-Forwarded-For` の有無にかかわらず拒否する (偽の header で `/v1/request`、`/v1/events`、`/a/<id>` を通せない)
 - 要求元は `approver.requesters` の tag なしの同一利用者 host、承認はスマホ (OS が android / iOS) の同一利用者だけ。どちらも `tailscale whois` で確かめる
 - サイトを増やすには `sites` に登録可能ドメインを足す。approver と拡張の content script の範囲が同時に変わる
 - 監査ログは air の `~/.local/state/browser-auth/audit.jsonl`。資格情報は書かない

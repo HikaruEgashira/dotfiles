@@ -135,4 +135,51 @@ log = (Path(tmp) / "audit.jsonl").read_text()
 assert "pw" not in log.replace("password", "")
 late = app.subscribe()
 assert late.empty()
+
+# tailscaled 以外の接続は、偽の X-Forwarded-For を付けても全 endpoint で拒否される。tailscaled 経由なら通る
+import http.client
+import socket as _socket
+
+STUDIO_IP, PHONE_IP = "100.64.0.1", "100.64.0.2"
+ip_peers = {STUDIO_IP: peers["studio"], PHONE_IP: peers["phone"]}
+
+
+class UnixConn(http.client.HTTPConnection):
+    def __init__(self, path):
+        super().__init__("approver")
+        self.path = path
+
+    def connect(self):
+        self.sock = _socket.socket(_socket.AF_UNIX)
+        self.sock.connect(self.path)
+
+
+def call(path, method, url, xff, body=b""):
+    c = UnixConn(path)
+    c.request(method, url, body=body or None, headers={"X-Forwarded-For": xff})
+    r = c.getresponse()
+    r.read(64)
+    c.close()
+    return r.status
+
+
+# 接続の相手が tailscaled かの判定が通らない app と、通る app
+from_tailscaled = [False]
+app2 = ap.Approver(args, FakeVault(), ip_peers.__getitem__, lambda sock: from_tailscaled[0])
+app2.self_user = SELF
+sock_path = str(Path(tmp) / "a.sock")
+server = ap.UnixHTTPServer(sock_path, ap.make_handler(app2))
+threading.Thread(target=server.serve_forever, daemon=True).start()
+req_body = json.dumps({"kind": "password", "origin": "https://evil.com"}).encode()
+for xff in (STUDIO_IP, PHONE_IP, f"{STUDIO_IP}, {PHONE_IP}"):
+    assert call(sock_path, "POST", "/v1/request", xff, req_body) == 403
+    assert call(sock_path, "GET", "/v1/events", xff) == 403
+    assert call(sock_path, "GET", "/a/x", xff) == 403
+    assert call(sock_path, "POST", "/a/x", xff, b"choice=0") == 403
+from_tailscaled[0] = True
+assert call(sock_path, "POST", "/v1/request", STUDIO_IP, req_body) == 403  # site で拒否 (requester は通った)
+assert call(sock_path, "POST", "/v1/request", PHONE_IP, req_body) == 403
+assert call(sock_path, "GET", "/a/x", PHONE_IP) == 410  # phone は通る
+assert call(sock_path, "GET", "/a/x", STUDIO_IP) == 403
+server.shutdown()
 print("ok")
