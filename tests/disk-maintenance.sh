@@ -119,17 +119,28 @@ grep -q '空き率が目標以上なので何もしない' <<<"$out" || fail "�
 [ ! -e "$HOME/ghq/.pnpm-store" ] || fail "ghq 直下の .pnpm-store が残っている"
 [ -d "$repo/packages/web/.local" ] || fail "packages/*/.local を削除した (repo 側の責務)"
 [ "$(wc -l <"$sizes" | tr -d ' ')" -eq 1 ] || fail "sizes.tsv に 1 行記録されていない"
-awk -F'\t' -v d="$(date +%F)" 'NF != 4 || $1 != d { exit 1 }' "$sizes" || fail "sizes.tsv の列が 日付 + 3 者 でない"
+awk -F'\t' -v d="$(date +%F)" 'NF != 6 || $1 != d || $5 != "NA" || $6 != "NA" { exit 1 }' "$sizes" || fail "oMLX 未導入時の 2 列が欠測になっていない"
+mkdir -p "$HOME/.omlx/models" "$HOME/.omlx/cache"
+echo model >"$HOME/.omlx/models/weights"
+echo cache >"$HOME/.omlx/cache/entries"
+out=$(TARGET_PCT=0 bash "$script" --dry-run)
+grep -Fq "増加: $HOME/.omlx/" <<<"$out" && fail "oMLX の初観測を増加と表示した"
 # 同じ週に再実行しても追記しない。前回記録から増えていれば差分を出す
-awk -F'\t' -v OFS='\t' '{ $2 = 0; print }' "$sizes" >"$sizes.new" && mv "$sizes.new" "$sizes"
+awk -F'\t' -v OFS='\t' '{ print $1, 0, $3, $4 }' "$sizes" >"$sizes.new" && mv "$sizes.new" "$sizes"
 out=$(TARGET_PCT=0 bash "$script")
 [ "$(wc -l <"$sizes" | tr -d ' ')" -eq 1 ] || fail "7 日以内の再実行で sizes.tsv に追記した"
 grep -q "増加: $artex" <<<"$out" || fail "前回比の増加を表示しない"
+grep -Fq "増加: $HOME/.omlx/" <<<"$out" && fail "旧 3 項目 TSV に無い oMLX 列を増加と表示した"
 grep -q "増加: $HOME/.local/share/containers" <<<"$out" && fail "増えていない項目を増加と表示した"
 week_ago=$(python3 -c 'import datetime as d; print(d.date.today() - d.timedelta(days=7))')
 awk -F'\t' -v OFS='\t' -v day="$week_ago" '{ $1 = day; print }' "$sizes" >"$sizes.new" && mv "$sizes.new" "$sizes"
 TARGET_PCT=0 bash "$script" >/dev/null
 [ "$(wc -l <"$sizes" | tr -d ' ')" -eq 2 ] || fail "ちょうど 7 日前の記録の後に追記していない"
+awk -F'\t' 'NR == 2 && (NF != 6 || $5 !~ /^[0-9]+$/ || $6 !~ /^[0-9]+$/) { exit 1 }' "$sizes" || fail "新しい履歴に oMLX の 2 列がない"
+dd if=/dev/zero of="$HOME/.omlx/cache/new" bs=1024 count=128 2>/dev/null
+out=$(TARGET_PCT=0 bash "$script" --dry-run)
+grep -Fq "増加: $HOME/.omlx/cache " <<<"$out" || fail "oMLX cache の増加が出ない"
+grep -Fq "増加: $HOME/.omlx/models " <<<"$out" && fail "oMLX cache の増加を models にも計上した"
 
 # 乾燥実行は 30 日を超えた日付 folder だけを提示し、current release を削除候補にしない
 out=$(TARGET_PCT=0 bash "$script" --dry-run)

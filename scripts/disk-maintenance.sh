@@ -12,7 +12,7 @@
 #   6   podman : 未使用 image/container、CACHE_AGE_DAYS 起動していない停止済み VM、--podman-machine で指定した VM
 # 空き率に関係なく毎回やること:
 #   tombstone  : 退役した tool の state と sandbox fallback の .pnpm-store。宣言に無いので存在自体が drift
-#   sizes      : artex / containers / Documents/Codex の大きさを週次で記録し、前回比の増加を出す
+#   sizes      : アプリデータの大きさを週次で記録し、前回比の増加を出す
 # ladder の外 (手動、SSO セッションが要る):
 #   --archive PATH : S3 (GLACIER_IR) へ退避し、size / sha256 を照合してからローカルを消す
 set -euo pipefail
@@ -102,6 +102,8 @@ WATCHED=(
   "$HOME/.local/share/artex"
   "$HOME/.local/share/containers"
   "$HOME/Documents/Codex"
+  "$HOME/.omlx/models"
+  "$HOME/.omlx/cache"
 )
 
 # 存在してはいけない path。退役済みで、再出現は env 漏れ (GOPATH 無しの process) か sandbox の fallback
@@ -155,21 +157,23 @@ step_tombstones() {
 }
 
 record_sizes() {
-  local today row prev cur name size i
+  local today row prev cur name size prior i
   today=$(date +%F)
   [ -f "$SIZES_TSV" ] && prev=$(tail -n 1 "$SIZES_TSV") || prev=
   row=$today
   for name in "${WATCHED[@]}"; do
     # 読めない file があると du は合計を出した上で非 0 になるので、終了値ではなく出力の有無で判断する
     size=$(du -sk "$name" 2>/dev/null | cut -f1 || true)
-    row+=$'\t'${size:-0}
+    row+=$'\t'${size:-NA}
   done
-  echo "==> sizes: $(printf '%s' "$row" | tr '\t' ' ') (KiB; artex containers Documents/Codex)"
+  echo "==> sizes: $(printf '%s' "$row" | tr '\t' ' ') (KiB; artex containers Documents/Codex oMLX/models oMLX/cache)"
   if [ -n "$prev" ]; then
     IFS=$'\t' read -r -a prev <<<"$prev"
     IFS=$'\t' read -r -a cur <<<"$row"
     for i in "${!WATCHED[@]}"; do
-      [ "${cur[i + 1]}" -gt "${prev[i + 1]:-0}" ] || continue
+      prior=${prev[i + 1]:-NA}
+      [[ ${cur[i + 1]} =~ ^[0-9]+$ && $prior =~ ^[0-9]+$ ]] || continue
+      [ "${cur[i + 1]}" -gt "$prior" ] || continue
       echo "  増加: ${WATCHED[i]} ${prev[i + 1]:-0} -> ${cur[i + 1]} KiB (前回 ${prev[0]})"
     done
   fi
