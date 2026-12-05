@@ -37,11 +37,6 @@ let
 in
 {
   options.dotfiles.tailscaleExitNode = lib.mkEnableOption "exit node の広告";
-  options.dotfiles.tailscaleAcceptDns = lib.mkOption {
-    type = lib.types.bool;
-    default = true;
-    description = "tailnet の DNS を system resolver にする。false でも *.ts.net は /etc/resolver/ts.net で引ける";
-  };
 
   config = {
     dotfiles.tailscaleGui = false;
@@ -60,6 +55,7 @@ in
       };
     };
 
+    # 端末の VPN は Tailscale だけなので、tailnet の DNS (NextDNS 統合と MagicDNS) を常に system resolver にする
     # 未ログインなら login を開始して承認 URL を出すだけにし、承認後の収束は retire daemon に任せる
     system.activationScripts.postActivation.text = lib.mkAfter ''
       for _ in 1 2 3 4 5 6 7 8 9 10; do
@@ -67,7 +63,7 @@ in
         sleep 1
       done
       case "$(${state})" in
-        Running) ${ts} set --ssh --advertise-exit-node=${lib.boolToString config.dotfiles.tailscaleExitNode} --accept-dns=${lib.boolToString config.dotfiles.tailscaleAcceptDns} ;;
+        Running) ${ts} set --ssh --advertise-exit-node=${lib.boolToString config.dotfiles.tailscaleExitNode} --accept-dns=true ;;
         *)
           ${ts} login --ssh --timeout=10s >/dev/null 2>&1 || true
           url=$(${ts} status --json 2>/dev/null | ${jq} -r '.AuthURL // empty')

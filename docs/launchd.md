@@ -65,7 +65,7 @@ GUI アプリが登録する background item は次のとおり（app 側が管�
 | `org.nixos.darwin-store` | `modules/darwin/nix.nix`   | boot      | System Keychain で Store を解除・マウント |
 | `org.nixos.fleet-enroll` | `modules/darwin/fleet.nix` | boot + 1h | 未登録の間だけ fleetd を作って入れる      |
 
-Store の plist は `/nix` が未マウントでも読める通常ファイルとして配置する。Determinate の daemon / store / installer hook は使用しない。cloudflared daemon / Tunnelblick は下記「撤去」を参照。Cloudflare WARP (`com.cloudflare.1dot1dot1dot1.macos.warp.daemon` + `com.cloudflare.warp.updater`) は組織の Access の端末認証に使うため Mac Studio に手で導入し、登録と tunnel の範囲は gh-intel/gh-intel.com の `warp.tf` が持つ。
+Store の plist は `/nix` が未マウントでも読める通常ファイルとして配置する。Determinate の daemon / store / installer hook は使用しない。cloudflared daemon / Tunnelblick は下記「撤去」を参照。端末の VPN は Tailscale だけを使う。Mac Studio に手で入れた Cloudflare WARP (`com.cloudflare.1dot1dot1dot1.macos.warp.daemon` + `com.cloudflare.warp.updater`) は dotfiles で管理せず、自動接続しない (`mdm.xml` の `auto_connect = 0`) 切断状態で残す。cleanup の撤去対象にも入れない。
 
 ## linux (NixOS-WSL) の systemd user service
 
