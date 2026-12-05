@@ -18,6 +18,13 @@ installer.NPM = "npm"
 
 
 class Replay(unittest.TestCase):
+    def test_nested_paths(self):
+        self.assertEqual(installer.package_name("node_modules/@org/parent/node_modules/@other/child"), "@other/child")
+        for path in ("file/test", "node_modules/foo/node_modules/../bar", "node_modules/foo//node_modules/bar",
+                     "node_modules/foo/node_modules/", "node_modules/foo/child", "node_modules/@scope/../name"):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                installer.package_name(path)
+
     def test_exact_approval_offline_install_and_denials(self):
         package = {"name": "example", "version": "1.0.0"}
         raw = json.dumps(package).encode()
