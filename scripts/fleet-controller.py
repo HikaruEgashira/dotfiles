@@ -115,6 +115,38 @@ def applicable_policies_for_host(host, policy_names, policy_platforms=None):
     return applicable
 
 
+def classify_applied_revision(verified_sha, applied_rev, applied_sha, fresh=True):
+    """Compare a host's applied flake revision and applied_sha with main's verified commit.
+
+    Returns "unverified" when main has no verified commit, the host has not reported a
+    fresh observation, or either applied value is missing; "match" when both equal the
+    verified commit; otherwise "mismatch".
+    """
+    if not verified_sha or not fresh or not applied_rev or not applied_sha:
+        return "unverified"
+    if applied_rev == verified_sha and applied_sha == verified_sha:
+        return "match"
+    return "mismatch"
+
+
+def deploy_drift(verified_sha, all_hosts, deploy_passing, deploy_failing, stale_ids):
+    """Classify each host by the deploy policy, which pins rev to the verified commit; returns host ids per verdict."""
+    passing = {h["id"] for h in deploy_passing}
+    failing = {h["id"] for h in deploy_failing}
+    result = {"match": [], "mismatch": [], "unverified": []}
+    for h in all_hosts:
+        hid = h["id"]
+        reported = hid in passing or hid in failing
+        applied = verified_sha if hid in passing else None
+        verdict = classify_applied_revision(
+            verified_sha, applied, applied, fresh=reported and hid not in stale_ids
+        )
+        if verdict == "unverified" and hid in failing and hid not in stale_ids:
+            verdict = "mismatch"
+        result[verdict].append(hid)
+    return result
+
+
 def observation_time(host, policy_host=None):
     """Return the UTC policy evaluation timestamp (policy_updated_at), never seen_time."""
     if policy_host is not None and "policy_updated_at" in policy_host:
@@ -374,6 +406,7 @@ def compliance_summary(
     deploy_state,
     reverification_state,
     expired_exceptions,
+    drift=None,
 ):
     """Build a non-PII, non-secret compliance summary for logging."""
     deploy_exhausted = sum(1 for v in deploy_state.values() if v.get("status") == "exhausted")
@@ -393,6 +426,7 @@ def compliance_summary(
             1 for v in reverification_state.values() if v.get("status") == "pending_reverification"
         ),
         "policies": policy_stats,
+        "applied_revision": {k: len(v) for k, v in (drift or {}).items()},
     }
 
 
@@ -689,6 +723,7 @@ def main(argv):
         policy_platforms=policy_platforms,
     )
 
+    drift = deploy_drift(target, all_hosts, deploy_passing, deploy_failing, stale_ids)
     summary = compliance_summary(
         target,
         all_hosts,
@@ -697,7 +732,10 @@ def main(argv):
         deploy_state,
         reverification_state,
         expired_exceptions,
+        drift,
     )
+    for hid in drift["mismatch"]:
+        print(f"drift: host {hid} applied revision differs from verified {target[:7]}")
     print("compliance-summary " + json.dumps(summary, sort_keys=True))
 
     write_private(
