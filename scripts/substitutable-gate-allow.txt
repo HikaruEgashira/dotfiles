@@ -2,3 +2,5 @@
 # 1 行 1 regex (hash を除いた drv 名に対して ERE)。`#` 以降は理由
 ^(dagger|herdr|pleno-dlp|say-hook|oh-my-pi)-[0-9.]+\.drv$   # lib/package-registry.nix: 上流 darwin-arm64 binary の展開のみ
 ^cica-[0-9.]+\.drv$                                                      # modules/fonts.nix: 上流 zip の展開のみ
+^gypxy-v[0-9.]+\.drv$                                                    # modules/programs/gypxy-package.nix: private release のため scripts/gypxy-seed.sh で seed
+^terraform-[0-9.]+\.drv$                                                 # lib/package-registry.nix: BSL (unfree) のため cache.nixos.org に binary が無く、ソースビルドを許容
