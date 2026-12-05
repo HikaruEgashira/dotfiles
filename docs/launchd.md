@@ -65,7 +65,7 @@ GUI アプリが登録する background item は次のとおり（app 側が管�
 | `org.nixos.darwin-store` | `modules/darwin/nix.nix`   | boot      | System Keychain で Store を解除・マウント |
 | `org.nixos.fleet-enroll` | `modules/darwin/fleet.nix` | boot + 1h | 未登録の間だけ fleetd を作って入れる      |
 
-Store の plist は `/nix` が未マウントでも読める通常ファイルとして配置する。Determinate の daemon / store / installer hook は使用しない。Cloudflare WARP / cloudflared daemon / Tunnelblick は下記「撤去」を参照。
+Store の plist は `/nix` が未マウントでも読める通常ファイルとして配置する。Determinate の daemon / store / installer hook は使用しない。cloudflared daemon / Tunnelblick は下記「撤去」を参照。Cloudflare WARP (`com.cloudflare.1dot1dot1dot1.macos.warp.daemon` + `com.cloudflare.warp.updater`) は組織の Access の端末認証に使うため Mac Studio に手で導入し、登録と tunnel の範囲は gh-intel/gh-intel.com の `warp.tf` が持つ。
 
 ## linux (NixOS-WSL) の systemd user service
 
@@ -81,13 +81,12 @@ linux host では launchd の代わりに Home Manager が systemd user service 
 
 残骸・重複。`scripts/launchd-cleanup.sh` を通常ユーザで実行して削除する（内部で必要な箇所だけ `sudo` を呼ぶ。冪等）。
 
-| 対象                                                                              | 理由                                                                      |
-| --------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `com.google.keystone.{agent,xpcservice}`                                          | plist が空 dict の死骸。`/Library/Google/GoogleSoftwareUpdate` も空       |
-| `com.cloudflare.1dot1...warp.daemon` + `com.cloudflare.warp.updater` + login item | WARP を完全削除                                                           |
-| `com.cloudflare.cloudflared` daemon                                               | token ファイル欠落で起動失敗。CLI は nix (`pkgs.cloudflared`) で足りる    |
-| `net.tunnelblick.tunnelblick{,.launcher}` + app                                   | VPN プロファイルが空。`openvpn` は nix 管理                               |
-| watchman agent + `pkgs.watchman`                                                  | 唯一の利用者 pleno-live が dormant。Metro は内蔵 watcher にフォールバック |
+| 対象                                            | 理由                                                                      |
+| ----------------------------------------------- | ------------------------------------------------------------------------- |
+| `com.google.keystone.{agent,xpcservice}`        | plist が空 dict の死骸。`/Library/Google/GoogleSoftwareUpdate` も空       |
+| `com.cloudflare.cloudflared` daemon             | token ファイル欠落で起動失敗。CLI は nix (`pkgs.cloudflared`) で足りる    |
+| `net.tunnelblick.tunnelblick{,.launcher}` + app | VPN プロファイルが空。`openvpn` は nix 管理                               |
+| watchman agent + `pkgs.watchman`                | 唯一の利用者 pleno-live が dormant。Metro は内蔵 watcher にフォールバック |
 
 ## 検知
 

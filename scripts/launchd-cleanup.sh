@@ -5,15 +5,6 @@ set -euo pipefail
 
 say() { printf '\n==> %s\n' "$1"; }
 
-# --- WARP: full removal via the vendor uninstaller (kills processes, tears down
-#     the network/system extension, deletes the app, keys, logs, prefs) ----------
-if [ -d "/Applications/Cloudflare WARP.app" ]; then
-  say "WARP: vendor uninstaller"
-  sudo "/Applications/Cloudflare WARP.app/Contents/Resources/uninstall.sh" -f
-fi
-# WARP can leave a login item behind.
-osascript -e 'tell application "System Events" to delete login item "Cloudflare WARP"' 2>/dev/null || true
-
 # --- Google keystone: empty plists replaced by com.google.GoogleUpdater.wake ---
 say "Google keystone: removing empty plists"
 rm -f ~/Library/LaunchAgents/com.google.keystone.agent.plist \
@@ -33,8 +24,5 @@ sudo launchctl bootout system/net.tunnelblick.tunnelblick.tunnelblickd 2>/dev/nu
 sudo launchctl bootout "gui/$(id -u)/net.tunnelblick.launcher" 2>/dev/null || true
 sudo rm -f /Library/LaunchDaemons/net.tunnelblick.tunnelblick.tunnelblickd.plist
 sudo rm -rf "/Library/Application Support/Tunnelblick"
-
-# --- WARP support dir (updater may recreate it) -------------------------------
-sudo rm -rf "/Library/Application Support/Cloudflare"
 
 say "done — verify with: nix run ~/dotfiles#launchd-audit"

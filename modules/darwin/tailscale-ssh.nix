@@ -37,6 +37,11 @@ let
 in
 {
   options.dotfiles.tailscaleExitNode = lib.mkEnableOption "exit node の広告";
+  options.dotfiles.tailscaleAcceptDns = lib.mkOption {
+    type = lib.types.bool;
+    default = true;
+    description = "tailnet の DNS を system resolver にする。false でも *.ts.net は /etc/resolver/ts.net で引ける";
+  };
 
   config = {
     dotfiles.tailscaleGui = false;
@@ -62,7 +67,7 @@ in
         sleep 1
       done
       case "$(${state})" in
-        Running) ${ts} set --ssh --advertise-exit-node=${lib.boolToString config.dotfiles.tailscaleExitNode} ;;
+        Running) ${ts} set --ssh --advertise-exit-node=${lib.boolToString config.dotfiles.tailscaleExitNode} --accept-dns=${lib.boolToString config.dotfiles.tailscaleAcceptDns} ;;
         *)
           ${ts} login --ssh --timeout=10s >/dev/null 2>&1 || true
           url=$(${ts} status --json 2>/dev/null | ${jq} -r '.AuthURL // empty')
