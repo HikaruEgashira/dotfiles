@@ -501,11 +501,6 @@ let
       reason = "Pi coding agent CLI";
     })
     (mkEntry {
-      pkg = pkgs.ollama;
-      purpose = "play";
-      reason = "local LLM serving";
-    })
-    (mkEntry {
       pkg = pkgs.python3Packages.huggingface-hub;
       purpose = "play";
       reason = "Hugging Face Hub CLI (hf / huggingface-cli)";

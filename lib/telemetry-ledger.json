@@ -91,10 +91,6 @@
       "status": "disabled",
       "via": "HF_HUB_DISABLE_TELEMETRY"
     },
-    "ollama": {
-      "status": "none",
-      "via": "cobra flag string, no remote reporting"
-    },
     "omp": {
       "status": "disabled",
       "via": "DO_NOT_TRACK (bun crash reporter)"
