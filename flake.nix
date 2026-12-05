@@ -558,6 +558,12 @@
               Mac-Studio) host=mac-studio; homeHost=hikae@mac-studio ;;
               *) host=hikae; homeHost=hikae ;;
             esac
+            ref=origin/main
+            ${pkgs.git}/bin/git -C "$root" rev-parse --verify -q "$ref" >/dev/null || ref=main
+            PATH="${pkgs.openssh}/bin:${pkgs.git}/bin:$PATH" ${pkgs.python3}/bin/python3 -I ${./scripts/provenance-verify.py} --root "$root" --signers-ref "$ref" || {
+              echo "switch: provenance verification failed; not applying" >&2
+              exit 1
+            }
             # ユーザー層を先に activate し、OS 層の sudo 失敗で取り残さない
             home=$(${pkgs.nix}/bin/nix build --no-link --print-out-paths "$root#homeConfigurations.$homeHost.activationPackage")
             "$home/activate"

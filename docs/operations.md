@@ -726,3 +726,12 @@ remote metadata は最大25 repository slugを1 GraphQL requestにまとめ、ow
 `--apply` は実行直前に対象 remote metadata、local HEAD/ref OID、dirty/worktree 状態を再検証し、候補数の確認入力を要求する。bundle / backup は作らず、削除した local-only commit 数を結果に記録する。
 
 gh extension の symlink が dangling になった時の復旧は 4.8。
+
+## 反映前の来歴検証
+
+`nix run .#switch` は適用の前に `scripts/provenance-verify.py` で `.github/provenance/attestation.json` を検証し、失敗したら何も適用せず終了する。
+
+- attestation は DSSE で包んだ in-toto Statement v1 (SLSA provenance v1)。署名は `ssh-keygen -Y sign -n hikaevi-provenance` で PAE に対して行う。
+- 署名者は `.github/provenance/allowed_signers` に `namespaces="hikaevi-provenance"` 付きで列挙する。switch は main (`origin/main`) 側のファイルを読む。push に使う鍵は載せない。
+- subject `tree` の sha256 は `.github/provenance` を除いた `git ls-tree -r -z HEAD` の digest、`resolvedDependencies` は検査入力ファイルの sha256 である。どちらかが一致しなければ失敗する。
+- `nix run .#homeConfigurations.hikae.activationPackage` の経路は変えない。
