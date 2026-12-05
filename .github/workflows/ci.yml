@@ -10,30 +10,9 @@ on:
       - main
 permissions:
   contents: read
+# 1 つのイベントにつき 1 run (2026-11-29、所有者の決定): fetchurl-provenance は validate の background の
+# step になり、PR は 1 runner。promote は environment deploy の承認を待つので別の job に残す。
 jobs:
-  fetchurl-provenance:
-    timeout-minutes: 15
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 5
-        with:
-          persist-credentials: false
-      - name: Install Nix
-        uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
-        timeout-minutes: 5
-        with:
-          extra_nix_config: |
-            experimental-features = nix-command flakes
-      - name: Lock newly added flake inputs before evaluation
-        # flake.nix に input を足した PR では lock entry が flake-update 経由で入るまで欠ける。
-        # eval 中に nix が flake.lock を書き換えると formatter check の source hash が崩れるため、先に lock を確定させる
-        timeout-minutes: 5
-        run: nix flake lock
-      - name: Verify fetchurl signatures (sigstore + GPG)
-        timeout-minutes: 10
-        run: nix shell --inputs-from . nixpkgs#cosign nixpkgs#gnupg nixpkgs#curl nixpkgs#coreutils nixpkgs#gawk --command bash scripts/fetchurl-provenance.sh
-
   validate:
     timeout-minutes: 30
     runs-on: ubuntu-24.04
@@ -55,6 +34,12 @@ jobs:
         # eval 中に nix が flake.lock を書き換えると formatter check の source hash が崩れるため、先に lock を確定させる
         timeout-minutes: 5
         run: nix flake lock
+      # 旧 fetchurl-provenance job。他の検査と並べて走らせ、最後の wait-all で待つ。
+      - name: Verify fetchurl signatures (sigstore + GPG)
+        id: fetchurl-provenance
+        background: true
+        timeout-minutes: 10
+        run: nix shell --inputs-from . nixpkgs#cosign nixpkgs#gnupg nixpkgs#curl nixpkgs#coreutils nixpkgs#gawk --command bash scripts/fetchurl-provenance.sh
       - name: Run formatter check
         timeout-minutes: 5
         run: nix build --no-link --print-build-logs '.#checks.x86_64-linux.formatting'
@@ -77,16 +62,18 @@ jobs:
         timeout-minutes: 10
         working-directory: modules/programs/harness/pi-npm
         run: npm ci --ignore-scripts && npm audit signatures
-      - name: Guard pi npm pins and provenance ledger
-        run: python3 tests/pi-npm-provenance.py
-      - name: Guard Aqua provenance ledger
-        run: python3 tests/aqua-provenance-ledger.py
-      - name: Guard fetchurl provenance ledger
-        run: python3 tests/fetchurl-provenance.py
-      - name: Test CLIProxyAPI credential rendering
-        run: python3 tests/cliproxyapi-config.py
-      - name: Test Fleet controller
-        run: python3 -I tests/fleet-controller.py
+      # 互いに独立な Python の検査を並べる。
+      - parallel:
+          - name: Guard pi npm pins and provenance ledger
+            run: python3 tests/pi-npm-provenance.py
+          - name: Guard Aqua provenance ledger
+            run: python3 tests/aqua-provenance-ledger.py
+          - name: Guard fetchurl provenance ledger
+            run: python3 tests/fetchurl-provenance.py
+          - name: Test CLIProxyAPI credential rendering
+            run: python3 tests/cliproxyapi-config.py
+          - name: Test Fleet controller
+            run: python3 -I tests/fleet-controller.py
       - name: Test encrypted Store unlock
         timeout-minutes: 5
         run: nix shell --inputs-from . nixpkgs#python3 --command python3 tests/nix-store.py
@@ -142,10 +129,12 @@ jobs:
           fi
           echo "OK: drvPath stable across evaluations"
           echo "  $h1"
+      - name: Wait for the fetchurl signatures
+        wait-all:
 
   # CI を通った main だけを deploy に進める。Fleet controller (scripts/fleet-controller.py、AWS device-fleet) はこの ref だけを端末へ配る
   promote:
-    needs: [fetchurl-provenance, validate]
+    needs: [validate]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     # deploy は全 Mac に root で配られるため、HikaruEgashira の approve を待つ
     environment: deploy
