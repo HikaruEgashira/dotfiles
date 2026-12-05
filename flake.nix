@@ -68,6 +68,7 @@
 
       mkStudioHome = (mkHome "aarch64-darwin").extendModules {
         modules = [
+          ./modules/programs/omlx
           {
             dotfiles.browserAuth.bridge.enable = true;
           }
