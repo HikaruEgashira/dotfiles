@@ -41,6 +41,7 @@ secrets=(
   .cloudflared
   .config/.wrangler/config
   .local/state/claude-otel/token
+  .local/state/browser-auth
 )
 for path in "${secrets[@]}"; do
   assert_list_has secrets "$path"
@@ -76,6 +77,7 @@ persistence=(
   .local/share/aquaproj-aqua
   .nix-profile
   .spicetify
+  .local/state/browser-auth
 )
 for path in "${persistence[@]}"; do
   assert_list_has persistence "$path"
