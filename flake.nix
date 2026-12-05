@@ -718,7 +718,6 @@
                 ghtkn.readonly = true;
                 aws.enable = false;
                 cloudflare.enable = false;
-                orcaBrowser.enable = true;
                 browserAuth.approver.enable = true;
               };
             }
