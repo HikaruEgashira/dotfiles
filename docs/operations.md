@@ -648,7 +648,7 @@ ghauth                                # unlock と必要なら device flow
 
 ## 7. 容量
 
-Mac ではログイン時と以降 15 分毎に `dev.egahika.resource-audit` が測定する。メモリ圧力は `kern.memorystatus_vm_pressure_level` の 1 が normal、2 が warning、4 が critical。取得失敗や未知の値は unknown になる。`memory_pressure -Q` の空き率は参考値として別に記録する。ディスク空き率は監査と回収の両方で `df -Pk "$HOME"` の Available ÷ 1024-blocks を使う。9.99% は回収対象、10% は目標達成。
+Mac ではログイン時と以降 10 分毎に `dev.egahika.resource-audit` が測定する。メモリ圧力は `kern.memorystatus_vm_pressure_level` の 1 が normal、2 が warning、4 が critical。取得失敗や未知の値は unknown になる。`memory_pressure -Q` の空き率は参考値として別に記録する。ディスク空き率は監査と回収の両方で `df -Pk "$HOME"` の Available ÷ 1024-blocks を使う。9.99% は回収対象、10% は目標達成。
 
 ```sh
 python3 -I ~/dotfiles/scripts/resource-audit.py --dry-run          # 今の測定値だけを表示
@@ -660,7 +660,7 @@ tail -n 20 ~/.cache/disk-maintenance.{log,err}
 
 メモリ圧力の warning / critical はアクティビティモニタの「メモリ」で確認する。その時点の RSS 上位 5 プロセスの会計名を `top_rss_names` に残す。ディスク空き 10% 未満では上記の回収ジョブとログを確認し、候補の再確認には `~/dotfiles/scripts/disk-maintenance.sh --dry-run` を使う。監査の定期測定はディレクトリを走査しない。
 
-履歴は直近 672 件 (15 分間隔で 7 日分)。ディレクトリは 0700、ファイルは 0600。`time` は Unix 秒、`null` は診断値の欠測を表す。メモリ圧力またはディスク容量を取得できない場合も通知する。同じ理由の通知は 6 時間に 1 回で、warning から critical への悪化は次の測定で通知する。`notification_failed` は通知コマンドの失敗を示し、次の測定で再試行する。
+履歴は直近 1008 件 (10 分間隔で 7 日分)。ディレクトリは 0700、ファイルは 0600。`time` は Unix 秒、`null` は診断値の欠測を表す。メモリ圧力またはディスク容量を取得できない場合も通知する。同じ理由の通知は 6 時間に 1 回で、warning から critical への悪化は次の測定で通知する。`notification_failed` は通知コマンドの失敗を示し、次の測定で再試行する。
 
 ディスクの回収は `scripts/disk-maintenance.sh` の ladder が担う。再び詰まったら ladder が `report_candidates` で候補を出す。
 

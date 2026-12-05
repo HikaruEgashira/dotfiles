@@ -15,7 +15,7 @@
         "-I"
         "${../../scripts/resource-audit.py}"
       ];
-      StartInterval = 15 * 60;
+      StartInterval = 10 * 60;
       RunAtLoad = true;
       ProcessType = "Background";
       EnvironmentVariables = {

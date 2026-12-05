@@ -27,7 +27,7 @@ nix run ~/dotfiles#launchd-audit                        # 野良 agent の検知
 | `dev.egahika.dotfiles-sync`           | home-manager (`modules/programs/dotfiles-sync.nix`)    | 毎日 09:00      | main 追従 + 再 activation                                                      |
 | `dev.egahika.clean-worktree`          | home-manager (`modules/programs/clean-worktree.nix`)   | 毎週月 09:30    | merged worktree 掃除                                                           |
 | `dev.egahika.disk-maintenance`        | home-manager (`modules/programs/disk-maintenance.nix`) | 6h 毎 + login   | 空き率連動の容量回収 + ghq clone 棚卸し (dry-run)                              |
-| `dev.egahika.resource-audit`          | home-manager (`modules/programs/disk-maintenance.nix`) | 15 分毎 + login | メモリ圧力と HOME の空き率を記録し、圧力上昇・容量不足・判定不能を通知         |
+| `dev.egahika.resource-audit`          | home-manager (`modules/programs/disk-maintenance.nix`) | 10 分毎 + login | メモリ圧力と HOME の空き率を記録し、圧力上昇・容量不足・判定不能を通知         |
 | `dev.egahika.claude-otel-collector`   | home-manager (`modules/programs/claude-otel.nix`)      | 常駐            | Claude Code の telemetry を `127.0.0.1:4318` で受け、ディスクの queue から再送 |
 | `dev.egahika.claude-otel-refresh`     | home-manager (`modules/programs/claude-otel.nix`)      | 30 分毎 + login | otel.gh-intel.com の Access token を更新、期限 3 日前に承認を求める            |
 | `dev.egahika.opencode-service-health` | home-manager (`modules/programs/harness/opencode.nix`) | 毎日 09:05      | stale service の preflight (`port 49374`)                                      |
