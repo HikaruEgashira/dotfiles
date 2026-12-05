@@ -66,6 +66,18 @@ flowchart LR
 
 Cloudflare の資格情報は `docs/solutions/secrets/cloudflare-credentials.md`、Fleet の配布経路は `docs/fleet.md` に書く。ms-a2 の CI job が secret や OIDC を使うことは、job ごとに使い捨ての環境で受け取るため許容する。
 
+### Fleet の posture は許可の根拠にしない
+
+Fleet の posture と policy 結果は観測用であり、権限の付与や適用の許可の根拠にしない。Fleet server が侵害されて posture が偽装されても、権限や適用の範囲が広がってはならない。`scripts/fleet-controller.py`、`scripts/fleet/dotfiles-apply.sh`、`docs/fleet.md` を確認した結果、policy 結果を条件に何かを許可する経路は無かった。policy 結果を読む経路は次のとおりである。
+
+| 経路                                                              | posture が偽装された場合の影響                                                                                                                                                    |
+| ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dotfiles: applied approved deploy` の failing で apply script を実行 | script の commit は Fleet ではなく GitHub の `deploy` branch (`git ls-remote`) から決め、`github:` ref で build する。偽装で起きるのは同じ承認済み commit の再適用か、適用の見送りだけである |
+| `exceptions.json` による例外                                       | 例外は controller の state directory にあり、Fleet からは書けない。policy 結果は例外の照合にしか使わない                                                                           |
+| 再検証の状態 (`reverified` など) と compliance の集計              | 報告にだけ使い、権限や適用の判断に使わない                                                                                                                                        |
+
+この表に無い経路で policy 結果を許可に使う場合は、署名付き commit など Fleet から独立した検証を必須にする。
+
 ## 4. 残るリスク
 
 - macbook-air が侵害されると、sudo 鍵の署名要求を Touch ID で通してしまう可能性がある。確認画面に要求元が出ない
