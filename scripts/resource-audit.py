@@ -24,6 +24,9 @@ def output(*command):
         )
     except (OSError, subprocess.SubprocessError):
         return None
+    # osascript は通知センターへの接続失敗でも終了コード 0 を返す。
+    if command[0] == "osascript" and b"connection to notification center invalid" in result.stderr.lower():
+        return None
     return result.stdout.decode(errors="replace").strip()
 
 

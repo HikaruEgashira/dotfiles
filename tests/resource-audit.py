@@ -93,6 +93,23 @@ class AuditTest(unittest.TestCase):
             self.assertEqual(len(rows), 4)
             self.assertEqual(len(self.notifications), 4)
 
+    def test_notification_center_disconnect_retries_next_sample(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            notifier = Path(tmp) / "osascript"
+            notifier.write_text("#!/bin/sh\necho 'Connection to notification center invalid.' >&2\n")
+            notifier.chmod(0o700)
+            env = {**os.environ, "XDG_STATE_HOME": tmp, "PATH": tmp}
+            args = [sys.executable, "-I", str(SCRIPT)]
+            subprocess.run(args, check=True, env=env)
+            notifier.write_text("#!/bin/sh\nexit 0\n")
+            subprocess.run(args, check=True, env=env)
+            history = Path(tmp) / "resource-audit" / "history.jsonl"
+            failed, retried = [json.loads(line) for line in history.read_text().splitlines()]
+            reasons = ["pressure-unknown", "disk-unknown"]
+            self.assertEqual(failed["notification_failed"], reasons)
+            self.assertNotIn("last_notified", failed)
+            self.assertEqual(retried["notified"], reasons)
+
     def test_cli_privacy_and_dry_run(self):
         with tempfile.TemporaryDirectory() as tmp:
             env = {**os.environ, "XDG_STATE_HOME": tmp, "PATH": tmp}
