@@ -19,6 +19,8 @@ codex_workspaces="$HOME/Documents/Codex"
 mkdir -p "$releases/old" "$releases/current" "$codex_workspaces/2000-01-01" "$codex_workspaces/2999-01-01"
 ln -s releases/current "$HOME/.codex/packages/standalone/current"
 touch -t 202001010000 "$HOME/.cache/npm/old.tgz" "$HOME/Library/Caches/pip/old.whl"
+mkdir -p "$HOME/.cache/uv"
+touch -t 202001010000 "$HOME/.cache/uv/in-use"
 echo fresh >"$HOME/.cache/npm/fresh.tgz"
 artex="$HOME/.local/share/artex"
 mkdir -p "$artex/import" "$artex/pg" "$HOME/.local/share/containers"
@@ -48,7 +50,12 @@ cat >"$tmp/bin/podman" <<'EOF'
 #!/bin/sh
 printf '%s\n' "$*" >>"$DISK_MAINT_TEST_PODMAN_LOG"
 EOF
-chmod +x "$tmp/bin/nix-collect-garbage" "$tmp/bin/nix" "$tmp/bin/podman"
+cat >"$tmp/bin/uv" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >>"$DISK_MAINT_TEST_UV_LOG"
+EOF
+chmod +x "$tmp/bin/nix-collect-garbage" "$tmp/bin/nix" "$tmp/bin/podman" "$tmp/bin/uv"
+export DISK_MAINT_TEST_UV_LOG="$tmp/uv.log"
 export DISK_MAINT_TEST_PODMAN_LOG="$tmp/podman.log"
 export DISK_MAINT_TEST_GC_LOG="$tmp/gc.log"
 export DISK_MAINT_TEST_NIX_LOG="$tmp/nix.log"
@@ -61,6 +68,38 @@ exit "${GHQ_CLEAN_TEST_STATUS:-0}"
 EOF
 chmod +x "$GHQ_CLEAN_SCRIPT"
 export PATH="$tmp/bin:/usr/bin:/bin"
+
+cat >"$tmp/bin/df" <<'EOF'
+#!/bin/sh
+[ "$1" = "-Pk" ] && [ "$2" = "$HOME" ] || exit 1
+echo 'Filesystem 1024-blocks Used Available Capacity Mounted on'
+case "$DISK_FIXTURE" in
+  below) echo '/dev/mock 10000 9001 999 91% /' ;;
+  on-target) echo '/dev/mock 10000 9000 1000 90% /' ;;
+  apfs) echo '/dev/mock 10000 7001 999 88% /' ;;
+  missing) exit 1 ;;
+  after-gc)
+    available=999
+    if [ -s "$DISK_MAINT_TEST_GC_LOG" ]; then available=1000; fi
+    echo "/dev/mock 10000 8000 $available 90% /"
+    ;;
+esac
+EOF
+chmod +x "$tmp/bin/df"
+for sample in below apfs; do
+  out=$(DISK_FIXTURE=$sample DISK_MAINT_TEST_PODMAN_LOG="$tmp/boundary-podman.log" bash "$script" --dry-run) && fail "空き 9.99% で回収を開始しなかった"
+  grep -q 'nix: 30d' <<<"$out" || fail "空き 9.99% で nix GC の段に入っていない"
+done
+out=$(DISK_FIXTURE=on-target bash "$script" --dry-run)
+grep -q '空き率が目標以上' <<<"$out" || fail "空き 10% で回収を開始した"
+out=$(DISK_FIXTURE=missing bash "$script" 2>&1) && fail "容量の欠測を成功として扱った"
+grep -q '空き容量を取得できません' <<<"$out" || fail "容量の欠測を表示しない"
+[ -d "$repo/.pnpm-store" ] || fail "容量の欠測時に回収を実行した"
+mkdir "$tmp/recovery-home"
+out=$(HOME="$tmp/recovery-home" DISK_FIXTURE=after-gc DISK_MAINT_TEST_GC_LOG="$tmp/recovery-gc.log" bash "$script")
+grep -q '空き 10%' <<<"$out" || fail "回収後の空き 10% を認識しない"
+grep -q 'hardlink 化' <<<"$out" && fail "回収目標に到達後も次の段を実行した"
+rm "$tmp/bin/df"
 
 # 空き率が目標以上でも tombstone と size 記録は毎回。ladder は回さない
 out=$(TARGET_PCT=0 bash "$script" --dry-run)
@@ -87,10 +126,10 @@ out=$(TARGET_PCT=0 bash "$script")
 [ "$(wc -l <"$sizes" | tr -d ' ')" -eq 1 ] || fail "7 日以内の再実行で sizes.tsv に追記した"
 grep -q "増加: $artex" <<<"$out" || fail "前回比の増加を表示しない"
 grep -q "増加: $HOME/.local/share/containers" <<<"$out" && fail "増えていない項目を増加と表示した"
-# 前回記録が 7 日より古ければ追記する
-awk -F'\t' -v OFS='\t' '{ $1 = "2000-01-01"; print }' "$sizes" >"$sizes.new" && mv "$sizes.new" "$sizes"
+week_ago=$(python3 -c 'import datetime as d; print(d.date.today() - d.timedelta(days=7))')
+awk -F'\t' -v OFS='\t' -v day="$week_ago" '{ $1 = day; print }' "$sizes" >"$sizes.new" && mv "$sizes.new" "$sizes"
 TARGET_PCT=0 bash "$script" >/dev/null
-[ "$(wc -l <"$sizes" | tr -d ' ')" -eq 2 ] || fail "7 日より古い記録の後に追記していない"
+[ "$(wc -l <"$sizes" | tr -d ' ')" -eq 2 ] || fail "ちょうど 7 日前の記録の後に追記していない"
 
 # 乾燥実行は 30 日を超えた日付 folder だけを提示し、current release を削除候補にしない
 out=$(TARGET_PCT=0 bash "$script" --dry-run)
@@ -102,6 +141,9 @@ grep -Fq "$codex_workspaces/2999-01-01" <<<"$out" && fail "新しい Codex works
 # TARGET_PCT=100 は届かない目標なので全段を通る。最後に候補を出して非 0 で終わる
 # dry-run は何も消さない
 out=$(TARGET_PCT=100 bash "$script" --dry-run) && fail "目標未達で 0 終了した"
+uv_args="cache prune --offline --no-config --cache-dir $HOME/.cache/uv"
+grep -Fq "[dry-run] uv $uv_args" <<<"$out" || fail "uv の専用 prune を提示しない"
+[ ! -e "$DISK_MAINT_TEST_UV_LOG" ] || fail "目標以上または dry-run で uv を実行した"
 [ -e "$HOME/.cache/npm/old.tgz" ] || fail "dry-run が古いファイルを削除した"
 grep -q "nix: 30d より古い generation と未参照 path の回収" <<<"$out" || fail "nix GC の見出しが無い"
 grep -q '\[dry-run\] nix-collect-garbage --delete-older-than 30d' <<<"$out" || fail "dry-run が nix GC を表示していない"
@@ -118,6 +160,8 @@ grep -Fq "$repo/packages/web/.local" <<<"$(TARGET_PCT=100 bash "$script" --dry-r
 
 # 実削除は 30 日より古いファイルだけ
 TARGET_PCT=100 bash "$script" >"$tmp/run.log" && fail "目標未達で 0 終了した"
+[ "$(cat "$DISK_MAINT_TEST_UV_LOG")" = "$uv_args" ] || fail "uv を既存 cache に対して正しい引数で 1 回だけ実行していない"
+[ -e "$HOME/.cache/uv/in-use" ] || fail "uv のキャッシュを汎用 find で削除した"
 [ ! -e "$HOME/.cache/npm/old.tgz" ] || fail "古いキャッシュが残っている"
 [ ! -e "$artex/import/old.tar.zst" ] || fail "古い artex import が残っている"
 [ -e "$artex/import/fresh.tar.zst" ] || fail "新しい artex import が消えた"
@@ -157,3 +201,4 @@ out=$(GHQ_CLEAN_TEST_STATUS=1 TARGET_PCT=0 bash "$script" 2>&1)
 grep -q 'ghq clone report failed' <<<"$out" || fail "clone report failure がmaintenanceを止めたことを報告しない"
 
 echo "OK: disk-maintenance"
+python3 -IB "$root/tests/resource-audit.py"

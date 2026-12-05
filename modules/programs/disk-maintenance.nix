@@ -6,6 +6,25 @@
 }:
 
 {
+  launchd.agents.resource-audit = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
+    enable = true;
+    config = {
+      Label = "dev.egahika.resource-audit";
+      ProgramArguments = [
+        "${pkgs.python3}/bin/python3"
+        "-I"
+        "${../../scripts/resource-audit.py}"
+      ];
+      StartInterval = 15 * 60;
+      RunAtLoad = true;
+      ProcessType = "Background";
+      EnvironmentVariables = {
+        PATH = "/usr/bin:/bin:/usr/sbin:/sbin";
+        XDG_STATE_HOME = config.xdg.stateHome;
+      };
+    };
+  };
+
   launchd.agents.disk-maintenance = {
     enable = true;
     config = {
@@ -24,6 +43,7 @@
             pkgs.git
             pkgs.podman
             pkgs.python3
+            pkgs.uv
           ]
           + ":/run/current-system/sw/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
       };

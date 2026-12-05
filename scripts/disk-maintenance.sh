@@ -78,7 +78,6 @@ CACHES=(
   "$HOME/.cache/npm"
   "$HOME/.cache/pnpm"
   "$HOME/.cache/node"
-  "$HOME/.cache/uv"
   "$HOME/.cache/puppeteer"
   "$HOME/.cache/codex-runtimes"
   "$HOME/Library/Caches/pip"
@@ -129,10 +128,11 @@ pnpm_fallback_stores() {
   find "$HOME/ghq" -maxdepth 5 -type d -name .pnpm-store -prune 2>/dev/null
 }
 
-avail_mib() { df -Pk "$HOME" | awk 'NR==2 {print int($4 / 1024)}'; }
-used_pct() { df -Pk "$HOME" | awk 'NR==2 {print int($3 * 100 / ($3 + $4))}'; }
-free_pct() { echo $((100 - $(used_pct))); }
-below_target() { [ "$(free_pct)" -lt "$TARGET_PCT" ]; }
+measure_disk() {
+  local values
+  values=$(python3 -I "$script_dir/resource-audit.py" --disk-sample)
+  read -r available_mib free_pct <<<"$values"
+}
 
 run() {
   if [ "$DRY_RUN" -eq 1 ]; then
@@ -140,14 +140,6 @@ run() {
     return 0
   fi
   "$@"
-}
-
-pace() { # label
-  local after delta
-  after=$(avail_mib)
-  delta=$((after - BEFORE))
-  echo "  -> $1: ${delta}MiB 増 (空き ${after}MiB)"
-  BEFORE=$after
 }
 
 step_tombstones() {
@@ -183,7 +175,7 @@ record_sizes() {
   fi
   [ "$DRY_RUN" -eq 1 ] && return 0
   # 6h 毎の起動で週次の記録に揃える
-  if [ -n "${prev[0]}" ] && ! [[ ${prev[0]} < $(days_ago "$SIZES_INTERVAL_DAYS") ]]; then
+  if [ -n "${prev[0]}" ] && [[ ${prev[0]} > $(days_ago "$SIZES_INTERVAL_DAYS") ]]; then
     return 0
   fi
   mkdir -p "$(dirname "$SIZES_TSV")"
@@ -218,8 +210,12 @@ prune() { # dir age_days
 
 step_caches() {
   echo "==> cache: ${CACHE_AGE_DAYS}d 触られていないファイル"
-  local dir
+  local dir uv_cache=$HOME/.cache/uv
   for dir in "${CACHES[@]}"; do prune "$dir"; done
+  if [ -d "$uv_cache" ] && [ ! -L "$uv_cache" ] && command -v uv >/dev/null; then
+    echo "==> uv: 未参照のキャッシュを回収"
+    run uv cache prune --offline --no-config --cache-dir "$uv_cache" || echo "uv prune failed: $uv_cache" >&2
+  fi
 }
 
 step_codex_releases() {
@@ -380,7 +376,7 @@ report_candidates() {
 
 report_ghq_candidates() {
   local script
-  script=${GHQ_CLEAN_SCRIPT:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/ghq-clean.py}
+  script=${GHQ_CLEAN_SCRIPT:-$script_dir/ghq-clean.py}
   [ -x "$script" ] || {
     echo "ghq clone report unavailable: $script is not executable" >&2
     return 0
@@ -396,27 +392,33 @@ if [ -n "$ARCHIVE_PATH" ]; then
   exit 0
 fi
 
-BEFORE=$(avail_mib)
-echo "start: 空き $(free_pct)% (${BEFORE}MiB)"
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+measure_disk
+echo "start: 空き ${free_pct}% (${available_mib}MiB)"
 report_ghq_candidates
 step_tombstones
 record_sizes
 
-if ! below_target; then
+measure_disk
+if [ "$free_pct" -ge "$TARGET_PCT" ]; then
   echo "空き率が目標以上なので何もしない"
   [ "$DRY_RUN" -eq 1 ] && report_codex_workspaces
   exit 0
 fi
 
 for step in nix_gc nix_optimise caches codex_releases artex_generations trash podman; do
-  below_target || break
+  [ "$free_pct" -lt "$TARGET_PCT" ] || break
+  before=$available_mib
   "step_$step"
-  pace "$step"
+  measure_disk
+  echo "  -> $step: $((available_mib - before))MiB 増 (空き ${available_mib}MiB)"
 done
 
 echo "---"
-if below_target; then
+if [ "$free_pct" -lt "$TARGET_PCT" ]; then
   report_candidates
   exit 1
 fi
-echo "空き $(free_pct)% ($(avail_mib)MiB)${DRY_RUN:+ (dry-run)}"
+summary="空き ${free_pct}% (${available_mib}MiB)"
+[ "$DRY_RUN" -eq 0 ] || summary+=" (dry-run)"
+echo "$summary"
