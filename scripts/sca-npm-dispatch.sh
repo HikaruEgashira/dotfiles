@@ -4,17 +4,28 @@ set -eu
 client=$1
 native=$2
 verified=$3
-shift 3
+enrolled=$4
+shift 4
 
 root=$(git rev-parse --show-toplevel 2>/dev/null || true)
 origin=$(git config --get remote.origin.url 2>/dev/null || true)
-case "$root/" in
-  */ghq/github.com/gh-intel/*|*/ghq/github.com/sisaku-security/*) managed=true ;;
-  *) managed=false ;;
-esac
 case "$origin" in
-  https://github.com/gh-intel/*|https://github.com/sisaku-security/*|http://127.0.0.1:9300/gh-intel/*|http://127.0.0.1:9300/sisaku-security/*|git@github.com:gh-intel/*|git@github.com:sisaku-security/*) managed=true ;;
+  https://github.com/*) repo=${origin#https://github.com/} ;;
+  http://127.0.0.1:9300/*) repo=${origin#http://127.0.0.1:9300/} ;;
+  git@github.com:*) repo=${origin#git@github.com:} ;;
+  *) repo="" ;;
 esac
+case "$root" in
+  */ghq/github.com/gh-intel/*|*/ghq/github.com/sisaku-security/*) repo=${root##*/ghq/github.com/} ;;
+esac
+repo=${repo%.git}
+prefix=$(git rev-parse --show-prefix 2>/dev/null || true)
+managed=false
+while IFS= read -r lock; do
+  case "$lock" in ""|'#'*) continue ;; esac
+  selected=${lock%package-lock.json}
+  case "$repo/$prefix" in "$selected"*) managed=true; break ;; esac
+done < "$enrolled"
 if [ "$managed" = false ]; then
   exec "$native" "$@"
 fi

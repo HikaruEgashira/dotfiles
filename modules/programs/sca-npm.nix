@@ -8,7 +8,7 @@ let
   wrapper =
     name:
     pkgs.writeShellScript "managed-${name}" ''
-      exec ${pkgs.bash}/bin/bash ${dispatch} ${name} ${pkgs.nodejs}/bin/${name} ${replay} "$@"
+      exec ${pkgs.bash}/bin/bash ${dispatch} ${name} ${pkgs.nodejs}/bin/${name} ${replay} ${./sca-npm-enrollments.txt} "$@"
     '';
 in
 {
