@@ -26,6 +26,9 @@
     kernelModules = [ "kvm-amd" ];
   };
 
+  # 高負荷時の発熱とファン騒音を抑える。
+  systemd.tmpfiles.rules = [ "w /sys/devices/system/cpu/cpufreq/boost - - - - 0" ];
+
   hardware = {
     cpu.amd.updateMicrocode = true;
     enableRedistributableFirmware = true;
