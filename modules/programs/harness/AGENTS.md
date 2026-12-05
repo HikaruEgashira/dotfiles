@@ -71,6 +71,6 @@ hikaevi は常時稼働のリモート担当 (Issue → Triage → Repo Assist �
 
 ## npm 依存の取得
 
-公開 npm のコミット済み `package-lock.json` (v3) を再現する場合は、対象のディレクトリで `sca-npm-ci` を実行する。通常の更新候補には72時間の公開待機を適用する。SCA が承認した版は公開後すぐに再現できる。取得には Cloudflare Access の認証が必要となる。
+公開 npm のコミット済み `package-lock.json` (v3) を再現する場合は、管理者が登録した lockfile のあるディレクトリでは対象ディレクトリで引数なしの `npm ci` を実行する。管理対象のシェルではこのコマンドが `sca-npm-ci` を使う。通常の更新候補には72時間の公開待機を適用する。SCA が承認した版は公開後すぐに再現できる。取得には Cloudflare Access の認証が必要となる。
 
-コマンドはリポジトリ、lockfile の位置、パッケージ名、版、SHA-512 が一致する承認を全依存について確認してから配布物を取得する。squash merge 後も同じ座標を照合する。配布物の SHA-512 を再検証し、空の専用キャッシュからオフラインで導入する。install scripts は実行しない。承認の欠落、入れ子の依存、workspace、private registry はエラーとして扱い、別の取得手段で再実行しない。
+コマンドはリポジトリ、lockfile の位置、パッケージ名、版、SHA-512 が一致する承認を全依存について確認してから配布物を取得する。squash merge 後も同じ座標を照合する。配布物の SHA-512 を再検証し、空の専用キャッシュからオフラインで導入する。install scripts は実行しない。承認の欠落、個別の承認を確認できない同梱依存、workspace、private registry はエラーとして扱い、別の取得手段で再実行しない。

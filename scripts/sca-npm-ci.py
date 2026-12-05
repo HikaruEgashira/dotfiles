@@ -15,6 +15,7 @@ from urllib.parse import urlencode
 NAME = r"(?:@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*"
 VERSION = r"[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.+-]+)?"
 HOST = "sca.gh-intel.com"
+NPM = "@npmCli@"
 
 
 def require(condition, reason):
@@ -30,15 +31,23 @@ def archive(name, version):
     return f"/{name}/-/{name.split('/')[-1]}-{version}.tgz"
 
 
+def package_name(path):
+    require(path.startswith("node_modules/"), "unsupported package location")
+    names = path[len("node_modules/"):].split("/node_modules/")
+    require(all(re.fullmatch(NAME, part) for part in names), "unsupported package location")
+    return names[-1]
+
+
 def coordinates(lock):
     require(lock["lockfileVersion"] == 3, "requires lockfile v3")
     packages = []
     for path, entry in lock["packages"].items():
         if path == "":
             continue
-        name = path.removeprefix("node_modules/")
+        name = package_name(path)
+        require(entry.get("name", name) == name and not entry.get("link"), "unsupported package alias or link")
+        require(not entry.get("inBundle"), "bundled dependency lacks separate approval: " + path)
         version, integrity = entry.get("version", ""), entry.get("integrity", "")
-        require(path == "node_modules/" + name and re.fullmatch(NAME, name), "unsupported package location")
         require(re.fullmatch(VERSION, version), "unsupported version")
         require(entry.get("resolved") == "https://registry.npmjs.org" + archive(name, version), "unsupported registry or alias")
         require(re.fullmatch(r"sha512-[A-Za-z0-9+/]{86}==", integrity), "requires SHA-512 integrity")
@@ -91,7 +100,7 @@ def main():
     with tempfile.TemporaryDirectory() as directory:
         cache = Path(directory) / "cache"
         env = {k: v for k, v in os.environ.items() if not k.lower().startswith("npm_config_")}
-        npm = ["npm", "--userconfig", os.devnull, "--globalconfig", str(cache / "empty.npmrc"), "--offline", "--ignore-scripts", "--no-audit", "--no-fund", "--cache", str(cache)]
+        npm = [NPM, "--userconfig", os.devnull, "--globalconfig", str(cache / "empty.npmrc"), "--offline", "--ignore-scripts", "--no-audit", "--no-fund", "--cache", str(cache)]
         for name, version, integrity in packages:
             data = get("registry.npmjs.org", archive(name, version), {}, 64 * 2**20)
             require(hashlib.sha512(data).digest() == base64.b64decode(integrity[7:], validate=True), "tarball digest mismatch")

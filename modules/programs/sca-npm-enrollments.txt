@@ -1,0 +1,2 @@
+# owner/repository/path/to/package-lock.json
+# Register a lockfile after testing every dependency against its production SCA approvals.
