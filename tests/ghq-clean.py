@@ -33,6 +33,7 @@ def git(path: Path, *args: str, env: dict[str, str] | None = None) -> bytes:
 
 class GhqCleanTest(unittest.TestCase):
     def setUp(self) -> None:
+        self.enterContext(patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}))
         self.temp = tempfile.TemporaryDirectory()
         self.base = Path(self.temp.name)
         self.ghq = self.base / "ghq" / "github.com"
@@ -75,7 +76,53 @@ class GhqCleanTest(unittest.TestCase):
         self.assertEqual(ghq_clean.parse_slug("git@github.com:Example/Repo.git"), "Example/Repo")
         self.assertIsNone(ghq_clean.parse_slug("https://github.example/Example/Repo.git"))
         self.assertIsNone(ghq_clean.parse_slug("https://github.com:bad/Example/Repo.git"))
+        self.assertIsNone(ghq_clean.parse_slug("http://[invalid/Example/Repo.git"))
         self.assertIsNone(ghq_clean.parse_slug("https://github.com/Example/Repo/tree/main"))
+
+    def test_gypxy_rewrite_preserves_github_identity_and_protections(self) -> None:
+        hub = "http://127.0.0.1:9300/"
+        direct = ghq_clean.snapshot_repo(self.repo)
+        self.assertEqual(direct.slug, "example/sample")
+        for prefix in ("https://github.com/", "git@github.com:", "ssh://git@github.com/"):
+            git(self.repo, "config", "--add", f"url.{hub}.insteadOf", prefix)
+            for suffix in ("", ".git"):
+                with self.subTest(prefix=prefix, suffix=suffix):
+                    path = f"example/sample{suffix}"
+                    git(self.repo, "remote", "set-url", "origin", prefix + path)
+                    self.assertEqual(git(self.repo, "remote", "get-url", "origin").decode().strip(), hub + path)
+                    self.assertEqual(ghq_clean.snapshot_repo(self.repo), direct)
+        (self.repo / "tracked.txt").write_text("modified\n", encoding="utf-8")
+        row = ghq_clean.inspect_row(ghq_clean.snapshot_repo(self.repo), self.metadata(archived=True), 14, 2_000_000_000)
+        self.assertEqual((row.state, row.reason), ("protected", "dirty"))
+
+    def test_unverified_proxy_origins_are_unknown(self) -> None:
+        hub = "http://127.0.0.1:9300/"
+        origin = "https://github.com/example/sample.git"
+        for configured, effective in (
+            (hub + "example/sample.git", hub + "example/sample.git"),
+            ("https://example.org/example/sample.git", hub + "example/sample.git"),
+            (origin, "https://example.org/example/sample.git"),
+            (origin, "http://127.0.0.1:9301/example/sample.git"),
+            (origin, "http://localhost:9300/example/sample.git"),
+            (origin, hub + "different/sample.git"),
+            (origin, hub + "example/other.git"),
+            (origin, hub + "example/sample.git?remote=other"),
+            ("https://github.com/example/..", hub + "example/.."),
+        ):
+            with self.subTest(configured=configured, effective=effective):
+                git(self.repo, "remote", "set-url", "origin", configured)
+                key = f"url.{effective}.insteadOf"
+                git(self.repo, "config", key, configured)
+                state = ghq_clean.snapshot_repo(self.repo)
+                self.assertIsNone(state.slug)
+                row = ghq_clean.inspect_row(state, self.metadata(archived=True), 14, 2_000_000_000)
+                self.assertEqual(row.state, "unknown")
+                git(self.repo, "config", "--unset", key)
+
+    def test_multiple_configured_origins_do_not_establish_proxy_identity(self) -> None:
+        git(self.repo, "config", "url.http://127.0.0.1:9300/.insteadOf", "https://github.com/")
+        git(self.repo, "config", "--add", "remote.origin.url", "https://github.com/example/other.git")
+        self.assertIsNone(ghq_clean.snapshot_repo(self.repo).slug)
 
     def test_discovery_separates_clone_roots_linked_worktrees_and_other_dirs(self) -> None:
         linked = self.ghq / "example" / "linked"
@@ -324,6 +371,27 @@ class GhqCleanTest(unittest.TestCase):
              patch("builtins.input", return_value="REMOVE 1"):
             status = ghq_clean.apply_rows([old], self.ghq, 14, 86400, self.cache)
         self.assertEqual(status, 2)
+        self.assertTrue(self.repo.exists())
+
+    def test_apply_keeps_clone_if_proxy_rewrite_changes_before_removal(self) -> None:
+        hub = "http://127.0.0.1:9300/"
+        git(self.repo, "config", f"url.{hub}.insteadOf", "https://github.com/")
+        local = ghq_clean.snapshot_repo(self.repo)
+        self.assertEqual(local.slug, "example/sample")
+        meta = self.metadata(archived=True, fetched_at=int(ghq_clean.time.time()))
+        row = ghq_clean.inspect_row(local, meta, 14, meta.fetched_at)
+        self.assertEqual(row.state, "candidate")
+
+        def change_rewrite(*args, **kwargs):
+            git(self.repo, "config", f"url.{hub}different/.insteadOf", "https://github.com/example/")
+            return [row], 0, 0
+
+        with patch.object(ghq_clean, "inspect", side_effect=change_rewrite), \
+             patch.object(ghq_clean, "metadata_for", return_value={"example/sample": meta}), \
+             patch.object(ghq_clean.sys.stdin, "isatty", return_value=True), \
+             patch("builtins.input", return_value="REMOVE 1"):
+            status = ghq_clean.apply_rows([row], self.ghq, 14, 86400, self.cache)
+        self.assertEqual(status, 1)
         self.assertTrue(self.repo.exists())
 
     def test_apply_aborts_if_same_timestamp_amend_changes_head_or_refs(self) -> None:
