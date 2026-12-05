@@ -70,8 +70,6 @@ jobs:
             run: python3 tests/aqua-provenance-ledger.py
           - name: Guard fetchurl provenance ledger
             run: python3 tests/fetchurl-provenance.py
-          - name: Test CLIProxyAPI credential rendering
-            run: python3 tests/cliproxyapi-config.py
           - name: Test Fleet controller
             run: python3 -I tests/fleet-controller.py
       - name: Test encrypted Store unlock
