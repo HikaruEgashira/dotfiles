@@ -10,6 +10,7 @@ let
   home = config.home.homeDirectory;
   stateDir = "${config.xdg.stateHome}/browser-auth";
   approverUrl = "https://${cfg.approverHost}.${cfg.tailnet}:${toString cfg.port}";
+  socketPath = "${stateDir}/approver.sock";
   aquaBin = "${config.xdg.dataHome}/aquaproj-aqua/bin";
   python = pkgs.python3.withPackages (ps: [ ps.cryptography ]);
   secretsDir = "${home}/.config/secrets";
@@ -99,8 +100,8 @@ in
               "${python}/bin/python3"
               "-I"
               "${./approver.py}"
-              "--listen-port"
-              "18443"
+              "--socket"
+              socketPath
               "--base-url"
               approverUrl
               "--state-dir"
@@ -140,7 +141,7 @@ in
               "serve"
               "--bg"
               "--https=${toString cfg.port}"
-              "http://127.0.0.1:18443"
+              "unix:${socketPath}"
             ];
             RunAtLoad = true;
             StartInterval = 300;
