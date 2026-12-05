@@ -74,6 +74,9 @@ def main():
     repo = match[1]
     root = Path(git("rev-parse", "--show-toplevel").decode().strip())
     project = Path.cwd()
+    require(not os.path.lexists(project / "npm-shrinkwrap.json"), "shrinkwrap overrides the approved lockfile")
+    require(not os.path.lexists(project / ".npmrc"), "project-specific npm configuration unsupported")
+    require(not (project / "node_modules").is_symlink(), "symlinked node_modules unsupported")
     lockfile = (project / "package-lock.json").relative_to(root).as_posix()
     for filename in ("package-lock.json", "package.json"):
         path = project / filename
