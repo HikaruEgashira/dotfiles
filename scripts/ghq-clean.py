@@ -340,19 +340,47 @@ def graphql_batch(slugs: list[str]) -> dict[str, dict | None]:
         aliases[alias] = slug.casefold()
         fields.append(f'{alias}: repository(owner: "{owner}", name: "{name}") {{ nameWithOwner isArchived pushedAt }}')
     query = "query {\n" + "\n".join(fields) + "\n}"
-    output = command_text(["gh", "api", "graphql", "-f", f"query={query}"], timeout=45)
+    completed = command(["gh", "api", "graphql", "-f", f"query={query}"], timeout=45)
+    output = completed.stdout.decode("utf-8", "replace").strip()
     try:
         payload = json.loads(output)
     except json.JSONDecodeError as exc:
+        if completed.returncode != 0:
+            raise ScanError(f"gh failed (exit {completed.returncode})") from exc
         raise ScanError("GitHub returned invalid GraphQL JSON") from exc
-    if not isinstance(payload, dict) or payload.get("errors"):
+    if not isinstance(payload, dict):
         raise ScanError("GitHub GraphQL metadata query failed")
+    errors = payload.get("errors")
+    failed_aliases: set[str] = set()
+    if errors:
+        # Only NOT_FOUND errors attributed to exactly one known alias are isolated to that clone;
+        # any other error (auth, rate limit, unattributed) fails the whole batch closed.
+        if not isinstance(errors, list):
+            raise ScanError("GitHub GraphQL metadata query failed")
+        for error in errors:
+            path = error.get("path") if isinstance(error, dict) else None
+            if (
+                not isinstance(error, dict)
+                or error.get("type") != "NOT_FOUND"
+                or not isinstance(path, list)
+                or len(path) != 1
+                or path[0] not in aliases
+            ):
+                raise ScanError("GitHub GraphQL metadata query failed")
+            failed_aliases.add(path[0])
+    elif completed.returncode != 0:
+        raise ScanError(f"gh failed (exit {completed.returncode})")
     data = payload.get("data")
     if not isinstance(data, dict):
         raise ScanError("GitHub GraphQL response omitted data")
-    result = {}
+    result: dict[str, dict | None] = {}
     for alias, slug_key in aliases.items():
         value = data.get(alias)
+        if alias in failed_aliases:
+            if value is not None:
+                raise ScanError("GitHub GraphQL response has conflicting repository metadata")
+            result[slug_key] = {"found": "error", "detail": "GitHub GraphQL NOT_FOUND"}
+            continue
         if value is None:
             result[slug_key] = None
             continue
@@ -440,11 +468,18 @@ def metadata_for(
     updates: dict[str, dict] = {}
     for offset in range(0, len(needed), MAX_ALIASES):
         batch = needed[offset:offset + MAX_ALIASES]
+        failures: dict[str, str] = {}
         try:
             fetched = graphql_batch(batch)
         except ScanError as exc:
-            for slug in batch:
-                key = slug.casefold()
+            fetched = {}
+            failures = {slug.casefold(): str(exc) for slug in batch}
+        for slug in batch:
+            key = slug.casefold()
+            value = fetched.get(key)
+            if isinstance(value, dict) and value.get("found") == "error":
+                failures[key] = str(value.get("detail") or "metadata query failed")
+            if key in failures:
                 cached = cache.get(key)
                 if cached:
                     failure = dict(cached)
@@ -453,13 +488,12 @@ def metadata_for(
                 failure["retryAfter"] = now + max(ttl_seconds, 3600)
                 updates[key] = failure
                 if cached:
-                    result[key] = Metadata("stale", cached.get("archived"), cached.get("pushedAt"), cached.get("fetchedAt"), str(exc))
+                    result[key] = Metadata(
+                        "stale", cached.get("archived"), cached.get("pushedAt"), cached.get("fetchedAt"), failures[key]
+                    )
                 else:
-                    result[key] = Metadata("unknown", detail=str(exc))
-            continue
-        for slug in batch:
-            key = slug.casefold()
-            value = fetched.get(key)
+                    result[key] = Metadata("unknown", detail=failures[key])
+                continue
             stored = {"fetchedAt": now, "found": value is not None}
             if value is not None:
                 stored.update(value)

@@ -284,7 +284,7 @@ class GhqCleanTest(unittest.TestCase):
             "r1": {"nameWithOwner": "example/other", "isArchived": False, "pushedAt": "2026-10-30T00:00:00Z"},
         }}
         slugs = ["example/sample", "example/other"]
-        with patch.object(ghq_clean, "command_text", return_value=json.dumps(payload)) as fetch:
+        with patch.object(ghq_clean, "command", return_value=self.gh_result(payload)) as fetch:
             first = ghq_clean.metadata_for(slugs, self.cache, 3600, 2_000_000_000)
         self.assertEqual(fetch.call_count, 1)
         self.assertTrue(all(item.state == "fresh" for item in first.values()))
@@ -294,6 +294,71 @@ class GhqCleanTest(unittest.TestCase):
         self.assertEqual(first, second)
         row = ghq_clean.inspect_row(ghq_clean.snapshot_repo(self.repo), second["example/sample"], 14, 2_000_000_001)
         self.assertEqual(row.state, "candidate")
+
+    @staticmethod
+    def gh_result(payload: object, returncode: int = 0) -> subprocess.CompletedProcess:
+        stdout = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
+        return subprocess.CompletedProcess(["gh"], returncode, stdout, b"")
+
+    def test_partial_not_found_keeps_other_aliases_and_protects_failed_clone(self) -> None:
+        slugs = [f"owner/repo-{index}" for index in range(25)]
+        data = {
+            f"r{index}": {"nameWithOwner": slug, "isArchived": True, "pushedAt": "2026-10-30T00:00:00Z"}
+            for index, slug in enumerate(slugs)
+        }
+        data["r7"] = None
+        payload = {"data": data, "errors": [{"type": "NOT_FOUND", "path": ["r7"], "message": "Could not resolve"}]}
+        with patch.object(ghq_clean, "command", return_value=self.gh_result(payload, 1)) as fetch:
+            first = ghq_clean.metadata_for(slugs, self.cache, 3600, 2_000_000_000)
+        self.assertEqual(fetch.call_count, 1)
+        self.assertEqual(first["owner/repo-7"].state, "unknown")
+        self.assertEqual(sum(item.state == "fresh" for item in first.values()), 24)
+        self.assertTrue(first["owner/repo-0"].archived)
+        with patch.object(ghq_clean, "graphql_batch", side_effect=AssertionError("cache and cooldown should avoid API")):
+            second = ghq_clean.metadata_for(slugs, self.cache, 3600, 2_000_000_001)
+        self.assertEqual(second["owner/repo-7"].state, "unknown")
+        self.assertEqual(sum(item.state == "fresh" for item in second.values()), 24)
+
+    def test_partial_response_still_validates_identity_of_other_aliases(self) -> None:
+        payload = {
+            "data": {"r0": None, "r1": {"nameWithOwner": "evil/other", "isArchived": True, "pushedAt": None}},
+            "errors": [{"type": "NOT_FOUND", "path": ["r0"]}],
+        }
+        with patch.object(ghq_clean, "command", return_value=self.gh_result(payload, 1)):
+            result = ghq_clean.metadata_for(["example/sample", "example/other"], self.cache, 3600, 2_000_000_000)
+        self.assertTrue(all(item.state == "unknown" for item in result.values()))
+
+    def test_unattributed_or_non_not_found_errors_fail_whole_batch(self) -> None:
+        good = {"nameWithOwner": "example/other", "isArchived": True, "pushedAt": None}
+        cases = [
+            ({"data": {"r0": None, "r1": good}, "errors": [{"type": "FORBIDDEN", "path": ["r0"]}]}, 1),
+            ({"data": {"r0": None, "r1": good}, "errors": [{"type": "NOT_FOUND"}]}, 1),
+            ({"data": {"r0": None, "r1": good}, "errors": [{"type": "NOT_FOUND", "path": ["r9"]}]}, 1),
+            ({"data": {"r0": None, "r1": good}, "errors": [{"type": "NOT_FOUND", "path": ["r0"]}, {"message": "Bad credentials"}]}, 1),
+            ({"message": "Bad credentials"}, 1),
+            (b"not json", 1),
+            ({"data": {"r0": None, "r1": good}}, 1),
+        ]
+        for payload, code in cases:
+            with self.subTest(payload=payload):
+                self.cache.unlink(missing_ok=True)
+                with patch.object(ghq_clean, "command", return_value=self.gh_result(payload, code)):
+                    result = ghq_clean.metadata_for(["example/sample", "example/other"], self.cache, 3600, 2_000_000_000)
+                self.assertTrue(all(item.state == "unknown" for item in result.values()))
+
+    def test_apply_aborts_when_recheck_returns_not_found_for_candidate(self) -> None:
+        current = int(__import__("time").time())
+        local = ghq_clean.snapshot_repo(self.repo)
+        meta = ghq_clean.Metadata("fresh", True, current - 86400, current)
+        row = ghq_clean.Row(local, meta, "candidate", "remote archived")
+        payload = {"data": {"r0": None}, "errors": [{"type": "NOT_FOUND", "path": ["r0"]}]}
+        with patch.object(ghq_clean, "command", return_value=self.gh_result(payload, 1)), \
+             patch.object(ghq_clean, "inspect", side_effect=AssertionError("failed recheck must abort before inspect")), \
+             patch.object(ghq_clean.sys.stdin, "isatty", return_value=True), \
+             patch("builtins.input", return_value="REMOVE 1"):
+            status = ghq_clean.apply_rows([row], self.ghq, 14, 86400, self.cache)
+        self.assertEqual(status, 2)
+        self.assertTrue(self.repo.exists())
 
     def test_metadata_fetch_is_chunked_to_bound_graphql_cost(self) -> None:
         slugs = [f"owner/repo-{index}" for index in range(26)]
