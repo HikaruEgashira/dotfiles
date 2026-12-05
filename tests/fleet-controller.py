@@ -380,6 +380,23 @@ assert summary["exhausted_hosts"] == 1
 for forbidden in ("email", "ip", "hostname", "username", "serial", "secret", "password", "token"):
     assert forbidden not in serialized.lower(), f"summary must not contain {forbidden}"
 
+# Applied revision reconciliation: match / mismatch / unverified.
+old = "a" * 40
+assert c.classify_applied_revision(new, new, new) == "match"
+assert c.classify_applied_revision(new, old, new) == "mismatch"
+assert c.classify_applied_revision(new, new, old) == "mismatch"
+assert c.classify_applied_revision(None, new, new) == "unverified", "no verified main commit"
+assert c.classify_applied_revision(new, None, new) == "unverified", "host reported no revision"
+assert c.classify_applied_revision(new, new, new, fresh=False) == "unverified", "stale observation"
+drift = c.deploy_drift(new, [{"id": 1}, {"id": 2}, {"id": 3}, {"id": 4}], [{"id": 1}], [{"id": 2}, {"id": 4}], {4})
+assert drift == {"match": [1], "mismatch": [2], "unverified": [3, 4]}, drift
+assert c.deploy_drift(None, [{"id": 1}], [{"id": 1}], [], set())["unverified"] == [1]
+assert c.compliance_summary(new, [], set(), {}, {}, {}, [], drift)["applied_revision"] == {
+    "match": 1,
+    "mismatch": 1,
+    "unverified": 2,
+}
+
 with open(template_path) as f:
     template = f.read()
 assert "@TARGET@" in template
