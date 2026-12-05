@@ -6,7 +6,8 @@ branch (CI fast-forwards it to each green main commit), keep policies that verif
 each Mac's applied commit and organizational baseline posture (disk encryption,
 firewall, screen lock, automatic security updates), track unreported/stale hosts
 and time-bounded exceptions, and run + re-verify the apply script on failing Macs.
-With MDM on, it also keeps the DNS profile installed.
+With MDM on, it also keeps the DNS profile installed. Fleet activities (the audit log)
+are copied to stdout as `fleet-activity <json>` lines so they outlive a compromised server.
 
 usage: fleet-controller.py <state-dir> <api-url> <public-url> <apply-script-template> <enroll-export-path>
 """
@@ -31,6 +32,7 @@ MAX_ATTEMPTS = 3
 SCRIPT_TIMEOUT_S = 3600
 STALE_HOST_HOURS = 72
 MAX_SCREENLOCK_GRACE_S = 5
+ACTIVITY_PAGE_SIZE = 100
 # Fleet stores 2000-01-01T00:00:00Z (NeverTimestamp) until a host has actually evaluated policies.
 NEVER_TIMESTAMP = dt.datetime(2000, 1, 1, tzinfo=dt.timezone.utc)
 
@@ -633,6 +635,29 @@ def ensure_dns_profile(fleet, config, state_dir):
     fleet.call("POST", "/api/v1/fleet/configuration_profiles", files={"profile": ("dns.mobileconfig", content)})
 
 
+def new_activities(activities, last_id):
+    """Activities newer than last_id, oldest first. last_id None means nothing exported yet."""
+    fresh = [a for a in activities if isinstance(a.get("id"), int) and (last_id is None or a["id"] > last_id)]
+    return sorted(fresh, key=lambda a: a["id"])
+
+
+def export_activities(fleet, last_id, per_page=ACTIVITY_PAGE_SIZE):
+    """Print Fleet activities newer than last_id as `fleet-activity` lines and return the newest exported id."""
+    page = 0
+    while True:
+        resp = fleet.call(
+            "GET",
+            f"/api/v1/fleet/activities?order_key=id&order_direction=asc&per_page={per_page}&page={page}",
+        )
+        batch = resp.get("activities") or []
+        for a in new_activities(batch, last_id):
+            print("fleet-activity " + json.dumps(a, sort_keys=True), flush=True)
+            last_id = a["id"]
+        if len(batch) < per_page or not (resp.get("meta") or {}).get("has_next_results", True):
+            return last_id
+        page += 1
+
+
 def pending_hosts(fleet, script_id, host_ids):
     pending = set()
     for hid in host_ids:
@@ -654,6 +679,9 @@ def main(argv):
 
     fleet = Fleet(api_url)
     ensure_admin(fleet, state_dir, public_url)
+    # audit log を他の処理より先に外へ出し、後段の失敗で取りこぼさない
+    activity_id = export_activities(fleet, state.get("activity_id"))
+    write_private(state_path, json.dumps({**state, "activity_id": activity_id}))
     ensure_enroll_secret(fleet, state_dir, export_path)
     config = ensure_script_timeout(fleet)
     ensure_dns_profile(fleet, config, state_dir)
@@ -746,6 +774,7 @@ def main(argv):
                 "attempts": attempts,
                 "deploy": deploy_state,
                 "reverification": reverification_state,
+                "activity_id": activity_id,
             }
         ),
     )

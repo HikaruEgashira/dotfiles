@@ -413,3 +413,40 @@ assert payload["DNSSettings"]["ServerURL"].startswith("https://")
 assert "ts.net" in payload["OnDemandRules"][0]["ActionParameters"][0]["Domains"]
 
 print("fleet-controller: ok")
+
+# Audit log export: only activities newer than the last exported id, oldest first, across pages.
+acts = [{"id": 5, "type": "b"}, {"id": 3, "type": "a"}, {"id": 7, "type": "c"}, {"type": "no-id"}]
+assert [a["id"] for a in c.new_activities(acts, None)] == [3, 5, 7]
+assert [a["id"] for a in c.new_activities(acts, 5)] == [7]
+assert c.new_activities(acts, 7) == []
+
+
+class FakeActivityFleet:
+    def __init__(self, items):
+        self.items = items
+        self.paths = []
+
+    def call(self, method, path, body=None, files=None):
+        assert method == "GET" and path.startswith("/api/v1/fleet/activities?")
+        self.paths.append(path)
+        q = dict(kv.split("=") for kv in path.split("?", 1)[1].split("&"))
+        per_page, page = int(q["per_page"]), int(q["page"])
+        batch = self.items[page * per_page : (page + 1) * per_page]
+        return {"activities": batch, "meta": {"has_next_results": (page + 1) * per_page < len(self.items)}}
+
+
+import contextlib
+import io
+
+fake = FakeActivityFleet([{"id": i, "type": "t"} for i in range(1, 6)])
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    assert c.export_activities(fake, 2, per_page=2) == 5
+lines = out.getvalue().splitlines()
+assert [json.loads(l.split(" ", 1)[1])["id"] for l in lines] == [3, 4, 5], lines
+assert all(l.startswith("fleet-activity ") for l in lines)
+assert len(fake.paths) == 3
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    assert c.export_activities(FakeActivityFleet([]), 9) == 9, "no activities keeps the cursor"
+assert out.getvalue() == ""
