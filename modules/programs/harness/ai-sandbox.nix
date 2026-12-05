@@ -71,6 +71,8 @@ let
     "${home}/.local/state/claude-otel/token"
     # 特権 AWS profile の broker。socket の差し替えも接続もさせない
     (builtins.dirOf config.dotfiles.aws.adminSocket)
+    # browser-auth の承認監査ログ。要求 id やアカウント名を読ませない
+    "${home}/.local/state/browser-auth"
   ];
   # ~/.cache/hikaevi/*.json は hikaevi[bot] の installation token で、sandbox の gh wrapper が使う前提なので deny しない
 
@@ -117,6 +119,8 @@ let
     "${home}/.config/ai-sandbox"
     "${home}/.config/claude/sandbox.json"
     "${config.xdg.configHome}/ghtkn-ops"
+    # browser-auth の監査ログ (audit.jsonl / approver.log) を改ざんさせない
+    "${home}/.local/state/browser-auth"
     # host 側 (aws-cred-agent / 通常 terminal / claude-sandbox wrapper) が sandbox 外で読む・実行するもの。
     # ~/.aws/config の credential_process や置換された binary が host で実行されるのを防ぐ
     "${home}/.aws"
