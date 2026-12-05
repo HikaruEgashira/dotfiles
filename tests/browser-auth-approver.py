@@ -132,7 +132,7 @@ assert code == 200 and out["rawId"] == a["rawId"]
 assert app.request("mac-studio", {"kind": "passkey", "origin": "https://github.com", "rpId": "evil.com", "challenge": challenge})[0] == 400
 
 log = (Path(tmp) / "audit.jsonl").read_text()
-assert "pw" not in log.replace("password", "")
+assert "\"pw\"" not in log  # 平文の値だけを見る。ランダムな request id の部分文字列には反応させない
 late = app.subscribe()
 assert late.empty()
 
