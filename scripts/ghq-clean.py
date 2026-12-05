@@ -26,6 +26,8 @@ DEFAULT_TTL_SECONDS = 24 * 60 * 60
 MAX_ALIASES = 25
 APPLY_METADATA_MAX_AGE = 5 * 60
 SLUG_COMPONENT = re.compile(r"^[A-Za-z0-9_.-]+$")
+GYPXY_PREFIX = "http://127.0.0.1:9300/"
+GITHUB_PREFIXES = ("https://github.com/", "git@github.com:", "ssh://git@github.com/")
 
 
 class ScanError(RuntimeError):
@@ -85,6 +87,13 @@ def command_text(argv: list[str], timeout: int = 30) -> str:
     return result.stdout.decode("utf-8", "replace").strip()
 
 
+def validated_slug(slug: str) -> str | None:
+    parts = slug.split("/")
+    if len(parts) != 2 or any(part in (".", "..") or not SLUG_COMPONENT.fullmatch(part) for part in parts):
+        return None
+    return slug
+
+
 def parse_slug(remote: str) -> str | None:
     remote = remote.strip()
     if remote.startswith("git@github.com:"):
@@ -92,21 +101,39 @@ def parse_slug(remote: str) -> str | None:
     elif remote.startswith("ssh://git@github.com/"):
         path = remote.removeprefix("ssh://git@github.com/")
     else:
-        parsed = urlsplit(remote)
-        if parsed.scheme != "https" or (parsed.hostname or "").casefold() != "github.com":
-            return None
         try:
+            parsed = urlsplit(remote)
+            if parsed.scheme != "https" or (parsed.hostname or "").casefold() != "github.com":
+                return None
             port = parsed.port
         except ValueError:
             return None
         if port not in (None, 443):
             return None
         path = parsed.path.lstrip("/")
-    path = path.removesuffix(".git").strip("/")
-    parts = path.split("/")
-    if len(parts) != 2 or not all(SLUG_COMPONENT.fullmatch(part) for part in parts):
+    return validated_slug(path.removesuffix(".git").strip("/"))
+
+
+def origin_slug(path: Path) -> str | None:
+    git = ["git", "-C", str(path)]
+    remote = command([*git, "remote", "get-url", "origin"])
+    if remote.returncode != 0:
         return None
-    return "/".join(parts)
+    effective = os.fsdecode(remote.stdout.removesuffix(b"\n"))
+    if not effective.startswith(GYPXY_PREFIX):
+        return parse_slug(effective)
+
+    repo_path = effective.removeprefix(GYPXY_PREFIX)
+    slug = validated_slug(repo_path.removesuffix(".git"))
+    if slug is None:
+        return None
+    # Only a matching local GitHub origin establishes the identity behind the gypxy.nix rewrite.
+    origins = command([*git, "config", "--local", "--null", "--get-all", "remote.origin.url"])
+    if origins.returncode == 0 and any(
+        origins.stdout == f"{prefix}{repo_path}\0".encode() for prefix in GITHUB_PREFIXES
+    ):
+        return slug
+    return None
 
 
 def snapshot_repo(path: Path) -> LocalState:
@@ -121,8 +148,7 @@ def snapshot_repo(path: Path) -> LocalState:
     except OSError:
         return LocalState(path, None, None, (), None, (), None, None, None, "cannot stat clone root")
     try:
-        remote = command_text(["git", "-C", str(path), "remote", "get-url", "origin"])
-        slug = parse_slug(remote)
+        slug = origin_slug(path)
         if slug is None:
             raise ScanError("origin is not a supported github.com URL")
 
