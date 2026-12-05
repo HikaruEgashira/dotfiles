@@ -94,6 +94,9 @@ jobs:
       - name: Test ssh-agent socket recovery
         timeout-minutes: 5
         run: nix shell --inputs-from . nixpkgs#python3 nixpkgs#openssh --command python3 tests/ssh-agent-start.py
+      - name: Test provenance gate
+        timeout-minutes: 5
+        run: nix shell --inputs-from . nixpkgs#python3 nixpkgs#openssh nixpkgs#git --command python3 -I tests/provenance-verify.py
       - name: Test locked worktree retention
         timeout-minutes: 5
         run: nix shell --inputs-from . nixpkgs#python3 --command python3 tests/clean-worktree.py

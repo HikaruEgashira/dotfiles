@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+import base64
+import importlib.util
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+
+spec = importlib.util.spec_from_file_location(
+    "provenance_verify", Path(__file__).resolve().parents[1] / "scripts/provenance-verify.py"
+)
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+
+
+def run(*args, cwd=None, input=None):
+    subprocess.run(args, cwd=cwd, input=input, check=True, capture_output=True)
+
+
+class ProvenanceTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name) / "repo"
+        self.root.mkdir()
+        self.keys = Path(tmp.name)
+        for name in ("signer", "push"):
+            run("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(self.keys / name))
+        run("git", "init", "-q", cwd=self.root)
+        (self.root / "check.sh").write_text("echo ok\n")
+        (self.root / "src.txt").write_text("a\n")
+        (self.root / module.PROVENANCE_DIR).mkdir(parents=True)
+        pub = (self.keys / "signer.pub").read_text().split()
+        (self.root / module.PROVENANCE_DIR / "allowed_signers").write_text(
+            f'release namespaces="{module.NAMESPACE}" {pub[0]} {pub[1]}\n'
+        )
+        self.commit()
+
+    def commit(self):
+        run("git", "add", "-A", cwd=self.root)
+        run("git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "x", cwd=self.root)
+
+    def attest(self, key="signer", tree=None, check_digest=None, namespace=module.NAMESPACE):
+        digest = check_digest or module.file_digest(self.root, "check.sh")
+        statement = {
+            "_type": module.STATEMENT_TYPE,
+            "predicateType": module.PREDICATE_TYPE,
+            "subject": [{"name": "tree", "digest": {"sha256": tree or module.tree_digest(self.root)}}],
+            "predicate": {
+                "buildDefinition": {"resolvedDependencies": [{"name": "check.sh", "digest": {"sha256": digest}}]}
+            },
+        }
+        payload = json.dumps(statement).encode()
+        message = module.pae(module.PAYLOAD_TYPE, payload)
+        sig = self.keys / "message.sig"
+        sig.unlink(missing_ok=True)
+        (self.keys / "message").write_bytes(message)
+        run("ssh-keygen", "-Y", "sign", "-f", str(self.keys / key), "-n", namespace, str(self.keys / "message"))
+        envelope = {
+            "payloadType": module.PAYLOAD_TYPE,
+            "payload": base64.b64encode(payload).decode(),
+            "signatures": [{"sig": base64.b64encode(sig.read_bytes()).decode()}],
+        }
+        path = self.root / module.PROVENANCE_DIR / "attestation.json"
+        path.write_text(json.dumps(envelope))
+        self.commit()
+        return path
+
+    def check(self, path):
+        module.verify(self.root, path, None)
+
+    def test_valid(self):
+        self.check(self.attest())
+
+    def test_push_key_rejected(self):
+        with self.assertRaisesRegex(module.VerifyError, "allowed_signers"):
+            self.check(self.attest(key="push"))
+
+    def test_wrong_namespace_rejected(self):
+        with self.assertRaisesRegex(module.VerifyError, "allowed_signers"):
+            self.check(self.attest(namespace="git"))
+
+    def test_tree_mismatch(self):
+        path = self.attest()
+        (self.root / "src.txt").write_text("b\n")
+        self.commit()
+        with self.assertRaisesRegex(module.VerifyError, "tree digest"):
+            self.check(path)
+
+    def test_check_input_mismatch(self):
+        with self.assertRaisesRegex(module.VerifyError, "check input digest"):
+            self.check(self.attest(check_digest="0" * 64))
+
+    def test_cli_exit_code(self):
+        self.attest(key="push")
+        script = Path(module.__file__)
+        result = subprocess.run([sys.executable, "-I", str(script), "--root", str(self.root)], capture_output=True)
+        self.assertEqual(result.returncode, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
