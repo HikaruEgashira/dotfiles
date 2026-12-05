@@ -68,3 +68,9 @@ hikaevi は常時稼働のリモート担当 (Issue → Triage → Repo Assist �
 - ログを確認する: macOS は `~/Library/Logs/gypxy.log`、Linux は `journalctl --user -u gypxy`。どちらも `~/.local/state/gypxy/{audit,findings}.jsonl` と応答ヘッダ `X-GitHub-Proxy-Cache`
 - gypxy が原因なら gh-intel/gh-intel に再現手順とログを添えて Issue を起票する
 - 作業を止めないための迂回: dotfiles で `programs.gypxy.client.enable = false` にして適用する
+
+## npm 依存の取得
+
+公開 npm のコミット済み `package-lock.json` (v3) を再現する場合は、対象のディレクトリで `sca-npm-ci` を実行する。通常の更新候補には72時間の公開待機を適用する。SCA が承認した版は公開後すぐに再現できる。取得には Cloudflare Access の認証が必要となる。
+
+コマンドはリポジトリ、lockfile の位置、パッケージ名、版、SHA-512 が一致する承認を全依存について確認してから配布物を取得する。squash merge 後も同じ座標を照合する。配布物の SHA-512 を再検証し、空の専用キャッシュからオフラインで導入する。install scripts は実行しない。承認の欠落、入れ子の依存、workspace、private registry はエラーとして扱い、別の取得手段で再実行しない。
