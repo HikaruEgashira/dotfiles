@@ -21,6 +21,17 @@ server 構築後に使う。URL と secret 名は iac-aws `projects/device-fleet
 
 `modules/darwin/org-baseline.nix` と `modules/darwin/security.nix` が組織共通の統制 (Firewall・更新設定の読み戻し検証) を担い、`modules/darwin/system.nix` と `home.nix` 側の個人設定から分離している。`scripts/fleet-controller.py` は未報告 host (72 時間超の `seen_time` 超過)・期限付き例外 (`exceptions.json`)・deploy 再試行状態 (`deploying` / `deployed` / `exhausted`) と統制再検証状態を分けて継続記録し、個人データや秘密を含まない集計だけをログに出す。端末の適用 revision と applied_sha は main の検証済み commit (deploy branch) と照合し、`match` (両方一致)・`mismatch` (どちらかが不一致、ログに `drift: host <id>` を出す)・`unverified` (検証済み commit が無い、未報告・72 時間超の host、適用値の欠損) に分類して `compliance-summary` の `applied_revision` に件数を出す。再検証は Fleet がポリシー報告時に更新する `policy_updated_at` だけを評価証跡に使い (`seen_time` へのフォールバックを禁止)、`seen_time` 超過は `stale`、非 `deploying` 時の失敗または `deploying` 中の是正後失敗観測は `reverification_failed` とし、pass 観測で `policy_updated_at` が欠損・期限切れ・未来・是正前の場合や `deploying` 中に是正後の失敗観測がまだ無い場合は `pending_reverification` に保ち、適用対象ポリシーすべてで有効な pass 観測がある場合のみ `reverified` とする。Fleet Free API にはポリシー個別の評価時刻がないため、全適用ポリシーが一括評価される host 単位の `policy_updated_at` を証跡として扱う。Nix 個人設定を共有しないメンバー端末でも、`scripts/org-baseline-check.sh` を単独実行して個人データ・秘密を含まない準拠 JSON を確認できる。
 
+## audit log の送付先
+
+Fleet の操作履歴 (activity) は Fleet server の DB にしか無く、これまで Fleet の外へは送っていなかった。server が侵害されると DB ごと書き換えられるため、`scripts/fleet-controller.py` が毎回の照合の最初に `GET /api/v1/fleet/activities` を id 昇順でページ送りして読み、前回より新しい activity を 1 件ずつ `fleet-activity <json>` の行として標準出力に出す。送った最後の id は `controller-state.json` の `activity_id` に残し、次回はその続きから出す。他の処理より先に出して state を書くので、後段の失敗で取りこぼさない。後から書き換えられても、既に送った行は残る。
+
+送付は AWS (device-fleet) から外向きの一方向だけで、ms-a2 からの書き込み経路は作らない (`docs/security/threat-model.md`)。標準出力の置き場はこのリポジトリに無いため、iac-aws `projects/device-fleet` 側で次の設定が必要である。
+
+- controller の標準出力を CloudWatch Logs に送り、Fleet の task role にはその log group への `CreateLogStream`・`PutLogEvents` だけを与え、削除や retention 変更はさせない。
+- log group を S3 (Object Lock の compliance mode) か、device-fleet とは別の log 用アカウントへ subscription filter で複製し、device-fleet の資格情報では消せないようにする。
+
+確認手順: Fleet の管理 UI で何か操作した後、次の照合の log に `fleet-activity` の行が出て、その `id` が `controller-state.json` の `activity_id` と一致することを見る。複製先にも同じ行が届いていることを確認する。
+
 ## ms-a2 の NixOS 配布
 
 ms-a2 は `ms-a2-pull-cd.timer` で公開リポジトリの `main` を直接取得する。起動の約 1 分後と前回処理終了の約 2 分後に照合する。Git が取得したコミットを固定し、その lock file で NixOS 世代を構築する。通常の配布に端末への SSH 接続は不要である。
