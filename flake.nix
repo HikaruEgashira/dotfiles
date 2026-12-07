@@ -560,24 +560,27 @@
             esac
             ref=origin/main
             ${pkgs.git}/bin/git -C "$root" rev-parse --verify -q "$ref" >/dev/null || ref=main
-            PATH="${pkgs.openssh}/bin:${pkgs.git}/bin:$PATH" ${pkgs.python3}/bin/python3 -I ${./scripts/provenance-verify.py} --root "$root" --signers-ref "$ref" || {
+            # 検証した commit だけを build し、作業木の未 commit 変更を適用しない
+            rev=$(${pkgs.git}/bin/git -C "$root" rev-parse --verify HEAD)
+            flake="git+file://$root?rev=$rev"
+            PATH="${pkgs.openssh}/bin:${pkgs.git}/bin:$PATH" ${pkgs.python3}/bin/python3 -I ${./scripts/provenance-verify.py} --root "$root" --signers-ref "$ref" --rev "$rev" || {
               echo "switch: provenance verification failed; not applying" >&2
               exit 1
             }
             # ユーザー層を先に activate し、OS 層の sudo 失敗で取り残さない
-            home=$(${pkgs.nix}/bin/nix build --no-link --print-out-paths "$root#homeConfigurations.$homeHost.activationPackage")
+            home=$(${pkgs.nix}/bin/nix build --no-link --print-out-paths "$flake#homeConfigurations.$homeHost.activationPackage")
             "$home/activate"
-            system=$(${pkgs.nix}/bin/nix build --no-link --print-out-paths "$root#darwinConfigurations.$host.system")
+            system=$(${pkgs.nix}/bin/nix build --no-link --print-out-paths "$flake#darwinConfigurations.$host.system")
             if [ "$(readlink /run/current-system)" != "$system" ]; then
               # 非対話で sudo できない場合は pending として報告し、ユーザー層の適用結果を保つ
               # TTY の無い agent 向けに SUDO_ASKPASS (sudo -A) か SWITCH_SUDO_STDIN=1 (sudo -S) を受け付ける
               rebuild="${darwin-rebuild}/bin/darwin-rebuild"
               if [ -n "''${SUDO_ASKPASS:-}" ]; then
-                /usr/bin/sudo -A "$rebuild" switch --flake "$root#$host"
+                /usr/bin/sudo -A "$rebuild" switch --flake "$flake#$host"
               elif [ "''${SWITCH_SUDO_STDIN:-}" = 1 ]; then
-                /usr/bin/sudo -S -p "" "$rebuild" switch --flake "$root#$host"
+                /usr/bin/sudo -S -p "" "$rebuild" switch --flake "$flake#$host"
               elif [ -t 0 ] || /usr/bin/sudo -n true 2>/dev/null; then
-                /usr/bin/sudo "$rebuild" switch --flake "$root#$host"
+                /usr/bin/sudo "$rebuild" switch --flake "$flake#$host"
               else
                 echo "switch: OS layer pending (non-interactive sudo unavailable; set SUDO_ASKPASS or SWITCH_SUDO_STDIN=1); user layer applied" >&2
               fi

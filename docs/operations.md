@@ -733,5 +733,6 @@ gh extension の symlink が dangling になった時の復旧は 4.8。
 
 - attestation は DSSE で包んだ in-toto Statement v1 (SLSA provenance v1)。署名は `ssh-keygen -Y sign -n hikaevi-provenance` で PAE に対して行う。
 - 署名者は `.github/provenance/allowed_signers` に `namespaces="hikaevi-provenance"` 付きで列挙する。switch は main (`origin/main`) 側のファイルを読む。push に使う鍵は載せない。
-- subject `tree` の sha256 は `.github/provenance` を除いた `git ls-tree -r -z HEAD` の digest、`resolvedDependencies` は検査入力ファイルの sha256 である。どちらかが一致しなければ失敗する。
+- subject `tree` の sha256 は `.github/provenance` を除いた `git ls-tree -r -z HEAD` の digest、`resolvedDependencies` は HEAD の commit にある検査入力ファイルの sha256 である。どちらかが一致しなければ失敗する。
+- 追跡ファイルに未 commit の変更 (stage 済みを含む) があると失敗する。switch は検証した commit を `git+file://$root?rev=<HEAD>` で固定して build するので、作業木の内容は適用されない。
 - `nix run .#homeConfigurations.hikae.activationPackage` の経路は変えない。
