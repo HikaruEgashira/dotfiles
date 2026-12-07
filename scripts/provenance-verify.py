@@ -40,11 +40,17 @@ def tree_digest(root: Path, rev: str = "HEAD") -> str:
     return hashlib.sha256(b"\0".join(kept)).hexdigest()
 
 
-def file_digest(root: Path, name: str) -> str:
-    path = (root / name).resolve()
-    if root.resolve() not in path.parents or not path.is_file():
+def file_digest(root: Path, name: str, rev: str = "HEAD") -> str:
+    result = subprocess.run(["git", "-C", str(root), "cat-file", "blob", f"{rev}:{name}"], capture_output=True)
+    if not name or result.returncode != 0:
         raise VerifyError(f"check input {name!r} is not a file inside the repository")
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    return hashlib.sha256(result.stdout).hexdigest()
+
+
+def require_clean(root: Path) -> None:
+    """switch は検証した commit を build するので、追跡ファイルの未 commit 変更は検証対象とずれる。"""
+    if git(root, "status", "--porcelain", "--untracked-files=no").strip():
+        raise VerifyError("worktree has uncommitted changes to tracked files")
 
 
 def verify_signature(envelope: dict, signers: Path, workdir: Path) -> None:
@@ -72,7 +78,8 @@ def verify_signature(envelope: dict, signers: Path, workdir: Path) -> None:
     raise VerifyError("no signature verifies against allowed_signers")
 
 
-def verify(root: Path, attestation: Path, signers_ref: str | None) -> None:
+def verify(root: Path, attestation: Path, signers_ref: str | None, rev: str = "HEAD") -> None:
+    require_clean(root)
     envelope = json.loads(attestation.read_text())
     if envelope.get("payloadType") != PAYLOAD_TYPE:
         raise VerifyError(f"payloadType must be {PAYLOAD_TYPE}")
@@ -88,14 +95,14 @@ def verify(root: Path, attestation: Path, signers_ref: str | None) -> None:
     if statement.get("_type") != STATEMENT_TYPE or statement.get("predicateType") != PREDICATE_TYPE:
         raise VerifyError("statement is not in-toto v1 with SLSA provenance v1")
     subjects = {s.get("name"): s.get("digest", {}) for s in statement.get("subject", [])}
-    if subjects.get(TREE_SUBJECT, {}).get("sha256") != tree_digest(root):
+    if subjects.get(TREE_SUBJECT, {}).get("sha256") != tree_digest(root, rev):
         raise VerifyError("tree digest mismatch")
     deps = statement.get("predicate", {}).get("buildDefinition", {}).get("resolvedDependencies", [])
     if not deps:
         raise VerifyError("no check inputs recorded")
     for dep in deps:
         name = dep.get("name", "")
-        if dep.get("digest", {}).get("sha256") != file_digest(root, name):
+        if dep.get("digest", {}).get("sha256") != file_digest(root, name, rev):
             raise VerifyError(f"check input digest mismatch: {name}")
 
 
@@ -104,11 +111,12 @@ def main() -> int:
     parser.add_argument("--root", default=".")
     parser.add_argument("--attestation")
     parser.add_argument("--signers-ref", help="read allowed_signers from this git ref (last verified main)")
+    parser.add_argument("--rev", default="HEAD", help="commit whose tree the attestation must cover")
     args = parser.parse_args()
     root = Path(args.root).resolve()
     attestation = Path(args.attestation) if args.attestation else root / PROVENANCE_DIR / "attestation.json"
     try:
-        verify(root, attestation, args.signers_ref)
+        verify(root, attestation, args.signers_ref, args.rev)
     except (VerifyError, OSError, ValueError, KeyError) as error:
         print(f"provenance: verification failed: {error}", file=sys.stderr)
         return 1

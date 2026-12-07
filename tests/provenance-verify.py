@@ -95,6 +95,44 @@ class ProvenanceTest(unittest.TestCase):
         with self.assertRaisesRegex(module.VerifyError, "check input digest"):
             self.check(self.attest(check_digest="0" * 64))
 
+    def test_uncommitted_change_rejected(self):
+        path = self.attest()
+        (self.root / "src.txt").write_text("uncommitted\n")
+        with self.assertRaisesRegex(module.VerifyError, "uncommitted"):
+            self.check(path)
+
+    def test_staged_change_rejected(self):
+        path = self.attest()
+        (self.root / "src.txt").write_text("staged\n")
+        run("git", "add", "-A", cwd=self.root)
+        with self.assertRaisesRegex(module.VerifyError, "uncommitted"):
+            self.check(path)
+
+    def test_check_input_read_from_commit(self):
+        digest = module.file_digest(self.root, "check.sh")
+        (self.root / "check.sh").write_text("echo tampered\n")
+        self.assertEqual(module.file_digest(self.root, "check.sh"), digest)
+        with self.assertRaisesRegex(module.VerifyError, "not a file"):
+            module.file_digest(self.root, "untracked.sh")
+
+    def test_rev_pins_verified_commit(self):
+        path = self.attest()
+        rev = module.git(self.root, "rev-parse", "HEAD").decode().strip()
+        (self.root / "src.txt").write_text("b\n")
+        self.commit()
+        module.verify(self.root, path, None, rev)
+        with self.assertRaisesRegex(module.VerifyError, "tree digest"):
+            self.check(path)
+
+    def test_switch_builds_verified_rev(self):
+        flake = (Path(module.__file__).resolve().parents[1] / "flake.nix").read_text()
+        body = flake[flake.index('writeShellScriptBin "switch"') :]
+        body = body[: body.index("telemetryAuditAppFor")]
+        self.assertIn('flake="git+file://$root?rev=$rev"', body)
+        self.assertIn('--rev "$rev"', body)
+        self.assertNotIn('"$root#', body)
+        self.assertEqual(body.count('"$flake#'), 5)
+
     def test_cli_exit_code(self):
         self.attest(key="push")
         script = Path(module.__file__)
