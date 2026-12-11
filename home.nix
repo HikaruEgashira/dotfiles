@@ -23,6 +23,7 @@
     ./modules/programs/telemetry-optout.nix
     ./modules/programs/harness/ai-sandbox.nix
     ./modules/programs/harness/claude.nix
+    ./modules/programs/harness/agy.nix
     ./modules/programs/harness/codex.nix
     ./modules/programs/harness/opencode.nix
     ./modules/programs/harness/pi.nix
