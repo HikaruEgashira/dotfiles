@@ -306,12 +306,12 @@ host の `SSH_AUTH_SOCK` は認証 agent を指す。git は `gpg.ssh.program` �
 
 GitHub への権限は強い順に 4 段に分ける。上の段の操作を下の段の token で代行しない。
 
-| 段  | 主体                                        | 使う場所                                       | 権限                                                                                                 |
-| --- | ------------------------------------------- | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| 1   | iac-github (CI、OIDC + AWS Secrets Manager) | GitHub-hosted runner                           | repo 設定・ruleset・environment・secret などの管理系すべて                                           |
+| 段  | 主体                                        | 使う場所                                                           | 権限                                                                                                 |
+| --- | ------------------------------------------- | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| 1   | iac-github (CI、OIDC + AWS Secrets Manager) | GitHub-hosted runner                                               | repo 設定・ruleset・environment・secret などの管理系すべて                                           |
 | 2   | GitHub App `ghtkn-hikae-ops`                | mac-studio の host terminal と、host で動く AI agent。`ghops` 経由 | contents / workflows / actions / actions_variables / pull_requests write                             |
-| 3   | GitHub App `ghtkn-hikae`                    | 既定。sandbox の AI agent も使う               | contents / pull_requests / issues / merge_queues / projects write。actions・checks・statuses は read |
-| 4   | GitHub App `ghtkn-hikae-readonly`           | macbook-air、ms-a2                             | read のみ                                                                                            |
+| 3   | GitHub App `ghtkn-hikae`                    | 既定。sandbox の AI agent も使う                                   | contents / pull_requests / issues / merge_queues / projects write。actions・checks・statuses は read |
+| 4   | GitHub App `ghtkn-hikae-readonly`           | macbook-air、ms-a2                                                 | read のみ                                                                                            |
 
 ops App は既定の agent (`~/.cache/ghtkn/agent.sock`) とは別の launchd agent `dev.egahika.ghtkn-ops-agent` が持つ。socket・token store は `~/.cache/ghtkn-ops/`、key は `~/.local/share/ghtkn-ops/`、config は `~/.config/ghtkn-ops/ghtkn.yaml` で、ai-sandbox はこれらを deny する。既定の `ghtkn.yaml` には ops App を載せない。
 
