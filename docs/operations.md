@@ -358,7 +358,7 @@ psql "$ARTEX_PG_DSN"
 lsof -nP -iTCP -sTCP:LISTEN | grep -E ':(8787|8788) '   # 全て 127.0.0.1
 nc -z 127.0.0.1 5432; echo $?                          # 1 (Postgres は TCP を開けない)
 psql -h ~/.local/share/artex/run -U artex -d artex -c 'select 1'   # password を求められる
-tailscale serve status # Mac Studio は :8317 のみ
+tailscale serve status # Mac Studio は tailnet 中継: :8787 (ARTEX) / :8765 (ledger) / :8766 (parsentry)。443 は T3 Code、:8317 は中継先消失した stale 設定
 ```
 
 復旧 (password 紛失・pg_hba 切替失敗で ARTEX が DB に繋がらない):
