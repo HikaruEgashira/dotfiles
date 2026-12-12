@@ -322,7 +322,7 @@ ghops gh workflow run ci.yml         # workflow の dispatch / rerun
 ghops gh run rerun <id>
 ```
 
-`ghops` は `GHTKN_CONFIG` / `GHTKN_AGENT_SOCKET` / `GHTKN_APP=HikaruEgashira/ghtkn-hikae-ops` を設定し、`GH_TOKEN` を外して引数のコマンドを実行する。sandbox の中では socket に届かないので失敗する。`ghtkn-hikae` で workflow ファイルを含む push をすると GitHub が `refusing to allow a GitHub App to create or update workflow ... without workflows permission` で拒否するので、そのときだけ `ghops` を付ける。host で動く AI agent (Claude Code など) も、workflow を含む push・dispatch・rerun に `ghops` を使ってよい (所有者の許可、2026-12-12)。ai-sandbox の中の agent からは引き続き届かない。
+`ghops` は `GHTKN_CONFIG` / `GHTKN_AGENT_SOCKET` / `GHTKN_APP=HikaruEgashira/ghtkn-hikae-ops` を設定し、`GH_TOKEN` を外して引数のコマンドを実行する。sandbox の中では socket に届かないので失敗する。`ghtkn-hikae` で workflow ファイルを含む push をすると GitHub が `refusing to allow a GitHub App to create or update workflow ... without workflows permission` で拒否するので、そのときだけ `ghops` を付ける。host で動く AI agent (Claude Code など) も、workflow を含む push・dispatch・rerun に `ghops` を使ってよい (所有者の許可、2026-12-12)。ai-sandbox の中の agent からは引き続き届かない。ops App は workflow を変える作業そのものに使い、実行制御の迂回 (sandbox や既定 App が拒む操作を workflow 経由で実行する、必須 check・ruleset・権限を弱めて変更を通す、ops token を取り出す) には使わない。この制限は `modules/programs/harness/claude/auto-mode.json` の soft_deny `Ops App Circumvention` で auto mode に課す。
 
 ### 3.5 macOS 自動アップデートを固定する
 
