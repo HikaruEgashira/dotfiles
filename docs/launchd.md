@@ -36,7 +36,7 @@ nix run ~/dotfiles#launchd-audit                        # 野良 agent の検知
 | `dev.egahika.nuphy-snap`              | home-manager (`modules/programs/nuphy-kvm.nix`)        | 常駐            | Caps レイヤのパッド/ヒント hotkey。Accessibility 許可が必要                    |
 | `com.claude.caffeinate`               | home-manager (`modules/programs/harness/claude.nix`)   | 常駐            | claude 実行中だけ sleep 抑止                                                   |
 | `com.atlassian.twg.upkeep`            | **twg 自己管理** (`twg upkeep enable`)                 | 12 分間隔       | OAuth refresh + upgrade check                                                  |
-| `dev.egahika.artex`                   | home-manager (`modules/programs/artex.nix`)            | 常駐            | `127.0.0.1:8787`、受信は非公開                                                 |
+| `dev.egahika.artex`                   | home-manager (`modules/programs/artex.nix`)            | 常駐            | `127.0.0.1:8787`、tailnet には `tailscale serve :8787` で中継 (tailnet only)                                                 |
 | `dev.egahika.artex-postgres`          | home-manager (`modules/programs/artex.nix`)            | 常駐            | ARTEX 用 Postgres、unix socket `~/.local/share/artex/run` のみ、scram-sha-256  |
 | `com.google.GoogleUpdater.wake`       | vendor (GoogleUpdater.app)                             | 1 時間間隔      | Chrome/Google app 更新                                                         |
 
