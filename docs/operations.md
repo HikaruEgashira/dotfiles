@@ -309,7 +309,7 @@ GitHub への権限は強い順に 4 段に分ける。上の段の操作を下�
 | 段  | 主体                                        | 使う場所                                       | 権限                                                                                                 |
 | --- | ------------------------------------------- | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | 1   | iac-github (CI、OIDC + AWS Secrets Manager) | GitHub-hosted runner                           | repo 設定・ruleset・environment・secret などの管理系すべて                                           |
-| 2   | GitHub App `ghtkn-hikae-ops`                | mac-studio の host terminal だけ。`ghops` 経由 | contents / workflows / actions / actions_variables / pull_requests write                             |
+| 2   | GitHub App `ghtkn-hikae-ops`                | mac-studio の host terminal と、host で動く AI agent。`ghops` 経由 | contents / workflows / actions / actions_variables / pull_requests write                             |
 | 3   | GitHub App `ghtkn-hikae`                    | 既定。sandbox の AI agent も使う               | contents / pull_requests / issues / merge_queues / projects write。actions・checks・statuses は read |
 | 4   | GitHub App `ghtkn-hikae-readonly`           | macbook-air、ms-a2                             | read のみ                                                                                            |
 
@@ -322,7 +322,7 @@ ghops gh workflow run ci.yml         # workflow の dispatch / rerun
 ghops gh run rerun <id>
 ```
 
-`ghops` は `GHTKN_CONFIG` / `GHTKN_AGENT_SOCKET` / `GHTKN_APP=HikaruEgashira/ghtkn-hikae-ops` を設定し、`GH_TOKEN` を外して引数のコマンドを実行する。sandbox の中では socket に届かないので失敗する。`ghtkn-hikae` で workflow ファイルを含む push をすると GitHub が `refusing to allow a GitHub App to create or update workflow ... without workflows permission` で拒否するので、そのときだけ `ghops` を付ける。
+`ghops` は `GHTKN_CONFIG` / `GHTKN_AGENT_SOCKET` / `GHTKN_APP=HikaruEgashira/ghtkn-hikae-ops` を設定し、`GH_TOKEN` を外して引数のコマンドを実行する。sandbox の中では socket に届かないので失敗する。`ghtkn-hikae` で workflow ファイルを含む push をすると GitHub が `refusing to allow a GitHub App to create or update workflow ... without workflows permission` で拒否するので、そのときだけ `ghops` を付ける。host で動く AI agent (Claude Code など) も、workflow を含む push・dispatch・rerun に `ghops` を使ってよい (所有者の許可、2026-12-12)。ai-sandbox の中の agent からは引き続き届かない。
 
 ### 3.5 macOS 自動アップデートを固定する
 
