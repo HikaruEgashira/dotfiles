@@ -9,7 +9,7 @@
 # linux (WSL) は root が容易に取れる環境なので refresh token を有効化しない (ghauth.sh)。
 #
 # App の階層 (docs/security/threat-model.md F7):
-#   ghtkn-hikae-ops      workflows / actions write。host の terminal から `ghops` 経由でだけ使う。別 agent・別 socket
+#   ghtkn-hikae-ops      workflows / actions write。host の terminal と host で動く AI agent が `ghops` 経由で使う (sandbox からは届かない)。別 agent・別 socket
 #   ghtkn-hikae          開発用 (contents / pull_requests / issues)。sandbox の agent も既定 socket から使う
 #   ghtkn-hikae-readonly シンクライアント (macbook-air, ms-a2) 用
 {
