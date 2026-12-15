@@ -25,6 +25,8 @@ in
       AQUA_POLICY_CONFIG = aquaPolicy;
       AQUA_ENFORCE_CHECKSUM = "true";
       AQUA_ENFORCE_REQUIRE_CHECKSUM = "true";
+      # 版は aqua.yaml の pin が正史なので、自己更新で検証外の binary に置き換わらないようにする
+      SAKANA_DISABLE_AUTOUPDATE = "1";
     };
     activation.installAquaLinks = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
       AQUA_GLOBAL_CONFIG=${lib.escapeShellArg aquaConfig} \

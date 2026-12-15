@@ -23,3 +23,5 @@ packages:
     registry: local
   - name: gh-intel/gh-intel
     registry: local
+  - name: SakanaAI/sakana-code
+    registry: local

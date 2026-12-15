@@ -29,3 +29,5 @@ packages:
     registry: local
   - name: gh-intel/gh-intel@gypxy/v0.4.0
     registry: local
+  - name: SakanaAI/sakana-code@0.2.1
+    registry: local
