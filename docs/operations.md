@@ -40,15 +40,15 @@ Aqua 自体は npm provenance を検証できない。そのため `scripts/aqua
 nix shell --inputs-from . nixpkgs#aqua nixpkgs#jq nixpkgs#curl --command bash scripts/aqua-bump.sh
 ```
 
-Claude は Nix / Aqua の管理外で、公式 installer (`curl -fsSL https://claude.ai/install.sh | bash`) で新規 host に一度だけ導入する。以後は公式 updater が `downloads.claude.ai` の manifest に載った sha256 を検証し、`~/.local/share/claude/versions/` に展開して `~/.local/bin/claude` を差し替える。ai-sandbox wrapper は `~/.local/bin/claude` だけを起動する。Aqua の link が残ると PATH 上で `~/.local/bin` より前に来て自己更新版を隠すため、`aqua.nix` の activation が `aquaproj-aqua/bin/claude` を消す。Codex (`check_for_update_on_startup=false`) と OpenCode (`OPENCODE_DISABLE_AUTOUPDATE`) の自己更新は無効のままで、Aqua の pin が正史である。
+Claude は Nix / Aqua の管理外で、公式 installer (`curl -fsSL https://claude.ai/install.sh | bash`) で新規 host に一度だけ導入する。以後は公式 updater が `downloads.claude.ai` の manifest に載った sha256 を検証し、`~/.local/share/claude/versions/` に展開して `~/.local/bin/claude` を差し替える。ai-sandbox wrapper は `~/.local/bin/claude` だけを起動する。Aqua の link が残ると PATH 上で `~/.local/bin` より前に来て自己更新版を隠すため、`aqua.nix` の activation が `aquaproj-aqua/bin/claude` を消す。Codex (`check_for_update_on_startup=false`)・OpenCode (`OPENCODE_DISABLE_AUTOUPDATE`)・Sakana Code (`SAKANA_DISABLE_AUTOUPDATE`) の自己更新は無効のままで、Aqua の pin が正史である。
 
 ### 1.2 cache に無い package
 
-| 所有              | 対象                                                                         | 検証                                            |
-| ----------------- | ---------------------------------------------------------------------------- | ----------------------------------------------- |
-| Nix binary cache  | `arm-none-eabi-gcc`, `iverilog`, Ghostty                                     | `cache.nixos.org` の output                     |
-| Aqua              | `gws`, `gt`, `higgsfield`, `sisakulint`, `bw`, `codex`, `opencode`, `claude` | pin した release asset と `aqua-checksums.json` |
-| system activation | Tailscale (Mac Studio), Xcode, Bitwarden                                     | pkg/MAS と app の署名                           |
+| 所有              | 対象                                                                                   | 検証                                            |
+| ----------------- | -------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| Nix binary cache  | `arm-none-eabi-gcc`, `iverilog`, Ghostty                                               | `cache.nixos.org` の output                     |
+| Aqua              | `gws`, `gt`, `higgsfield`, `sisakulint`, `bw`, `codex`, `opencode`, `sakana`, `claude` | pin した release asset と `aqua-checksums.json` |
+| system activation | Tailscale (Mac Studio), Xcode, Bitwarden                                               | pkg/MAS と app の署名                           |
 
 Aqua は `~/.local/share/aquaproj-aqua/bin` に proxy だけを作り、初回実行時に asset を取得する。`AQUA_ENFORCE_CHECKSUM` と `AQUA_ENFORCE_REQUIRE_CHECKSUM` は常に有効。system app は存在しない時だけ固定 installer から導入し、既存 app の更新や downgrade はしない。
 

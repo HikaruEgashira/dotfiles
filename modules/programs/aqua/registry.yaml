@@ -168,3 +168,16 @@ packages:
       type: github_release
       asset: checksums.txt
       algorithm: sha256
+  - type: http
+    repo_owner: SakanaAI
+    repo_name: sakana-code
+    url: https://dl.code.sakana.ai/cli/v1/{{.OS}}-{{.Arch}}/{{.Version}}/sakana.tar.gz
+    format: tar.gz
+    files:
+      - name: sakana
+    replacements:
+      amd64: x86_64
+      arm64: aarch64
+    supported_envs:
+      - darwin/arm64
+      - linux/amd64
