@@ -37,6 +37,7 @@ let
       socket = adminSocket;
       profiles = [
         "sso-admin"
+        "gh-intel-management-admin-sso"
         "iac-aws-apply-chain"
         "artex-microvm-chain"
         "seccamp-lab-apply-chain"
@@ -164,6 +165,20 @@ in
         [default]
         region = ap-northeast-1
         credential_process = ${client} sso-readonly
+
+        # gh-intel の management (596718484395) の AdministratorAccess (PT4H, CloudShell 拒否)。host 専用 source。
+        # #203 P3 の management apply (PAM 導入、gh-intel/landing-zone docs/operations/pam.md) に使う。
+        # 特権のため admin broker だけが返し、sandbox からは届かない。pam_enforced=true の後は常設の割り当てが無く、
+        # PAM の management-admin grant がある間だけ使える。
+        [profile gh-intel-management-admin-sso]
+        region = ap-northeast-1
+        sso_session = gh-intel
+        sso_account_id = 596718484395
+        sso_role_name = AdministratorAccess
+
+        [profile gh-intel-management-admin]
+        region = ap-northeast-1
+        credential_process = ${adminClient} gh-intel-management-admin-sso
 
         # terraform apply 等の特権操作 (iac-aws ADR-0010 L2)。AWS_PROFILE=hikae-admin-sso で切替。
         [profile hikae-admin-sso]
