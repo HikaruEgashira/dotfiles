@@ -13,12 +13,12 @@ for p in sso-readonly sisaku-security-readonly-sso gh-intel-management-readonly-
   # shellcheck disable=SC2016 # Match the literal Nix interpolation.
   grep -Fq 'credential_process = ${client} '"$p" "$aws_nix"
 done
-for p in sso-admin iac-aws-apply-chain artex-microvm-chain seccamp-lab-apply-chain; do
+for p in sso-admin gh-intel-management-admin-sso iac-aws-apply-chain artex-microvm-chain seccamp-lab-apply-chain; do
   # shellcheck disable=SC2016
   grep -Fq 'credential_process = ${adminClient} '"$p" "$aws_nix"
 done
 read_profiles=$(awk '/socket = readSocket;/{a=1} a&&/\];/{exit} a' "$aws_nix")
-if printf '%s\n' "$read_profiles" | grep -Eq 'sso-admin|-chain"'; then
+if printf '%s\n' "$read_profiles" | grep -Eq 'admin|-chain"'; then
   printf '%s\n' 'FAIL: the sandbox-reachable broker serves a privileged profile' >&2
   exit 1
 fi
