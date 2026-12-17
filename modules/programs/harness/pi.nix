@@ -56,6 +56,10 @@ in
     rel = ".pi/agent/APPEND_SYSTEM.md";
     source = ./AGENTS.md;
   }
+  {
+    rel = ".pi/agent/extensions/auto-mode.ts";
+    source = ./pi/auto-mode.ts;
+  }
 ]
 // {
   launchd.agents.pi-extensions-update = {
