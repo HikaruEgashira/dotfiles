@@ -23,7 +23,7 @@ check_scope() {
       (builtins.elem source (args "aws-cred-agent"))
       (builtins.elem source (args "aws-cred-admin-agent"))
     ]')
-  if [[ "$actual" != "$expected" ]]; then
+  if [[ $actual != "$expected" ]]; then
     echo "FAIL: $target Fleet observer scope $actual, expected $expected" >&2
     exit 1
   fi
