@@ -60,9 +60,22 @@ while read -r unit _; do
   fi
 done < <(systemctl list-units --no-legend --plain --type=service --state=active)
 ln -s "$old" previous
+tailscale_ready() {
+  local attempt
+  for attempt in {1..6}; do
+    if systemctl is-active --quiet tailscaled.service; then
+      return 0
+    fi
+    if ((attempt < 6)); then sleep 5; fi
+  done
+  echo "tailscaled.service did not become active" >&2
+  return 1
+}
+
 if "$candidate/bin/switch-to-configuration" test &&
   [[ $(readlink -e /run/current-system) == "$candidate" ]] &&
   systemctl is-active --quiet multi-user.target &&
+  tailscale_ready &&
   systemctl is-active --quiet gh-runner-dispatcher.service &&
   systemctl is-active --quiet ms-a2-pull-cd.timer &&
   nix-env --profile "$profile" --set "$candidate" &&
