@@ -26,6 +26,11 @@ _:
   # 無操作時も Tailscale の出口ノードと T3 Code への接続を維持する
   power.sleep.computer = "never";
 
+  # hikae の sudo 再認証猶予を同一 TTY に限り 10 分にする (既定は 5 分)。他ユーザーと Air は対象外
+  security.sudo.extraConfig = ''
+    Defaults:hikae timestamp_type=tty, timestamp_timeout=10
+  '';
+
   networking = {
     hostName = "Mac-Studio";
     localHostName = "Mac-Studio";
