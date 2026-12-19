@@ -14,7 +14,7 @@ nix eval --offline --store dummy:// --impure --raw --expr '
   builtins.readFile source
 ' | diff -u "$rules" -
 diff -u - "$rules" <<'PF'
-block drop in quick on ! lo0 proto tcp from any to (self) port 5900
+block drop in quick on ! lo0 proto tcp from any to any port 5900
 PF
 if [[ $(uname -s) == Darwin ]]; then
   /sbin/pfctl -nf "$rules"
