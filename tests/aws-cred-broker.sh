@@ -9,7 +9,7 @@ aws_nix="$root/modules/programs/aws.nix"
 # read 系 profile は sandbox が届く broker、特権 profile は sandbox が届かない別 socket の broker だけが返す
 grep -Fq 'label = "dev.egahika.aws-cred-agent";' "$aws_nix"
 grep -Fq 'label = "dev.egahika.aws-cred-admin-agent";' "$aws_nix"
-for p in sso-readonly sisaku-security-readonly-sso gh-intel-management-readonly-sso; do
+for p in device-fleet-observe-sso sso-readonly sisaku-security-readonly-sso gh-intel-management-readonly-sso; do
   # shellcheck disable=SC2016 # Match the literal Nix interpolation.
   grep -Fq 'credential_process = ${client} '"$p" "$aws_nix"
 done
@@ -18,6 +18,7 @@ for p in sso-admin gh-intel-management-admin-sso iac-aws-apply-chain artex-micro
   grep -Fq 'credential_process = ${adminClient} '"$p" "$aws_nix"
 done
 read_profiles=$(awk '/socket = readSocket;/{a=1} a&&/\];/{exit} a' "$aws_nix")
+grep -Fq '"device-fleet-observe-sso"' <<<"$read_profiles"
 if printf '%s\n' "$read_profiles" | grep -Eq 'admin|-chain"'; then
   printf '%s\n' 'FAIL: the sandbox-reachable broker serves a privileged profile' >&2
   exit 1
