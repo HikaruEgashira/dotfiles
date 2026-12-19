@@ -29,6 +29,13 @@
   # 高負荷時の発熱とファン騒音を抑える。
   systemd.tmpfiles.rules = [ "w /sys/devices/system/cpu/cpufreq/boost - - - - 0" ];
 
+  systemd.sleep.settings.Sleep = {
+    AllowSuspend = false;
+    AllowHibernation = false;
+    AllowHybridSleep = false;
+    AllowSuspendThenHibernate = false;
+  };
+
   hardware = {
     cpu.amd.updateMicrocode = true;
     enableRedistributableFirmware = true;
