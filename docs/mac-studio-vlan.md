@@ -4,11 +4,11 @@
 
 ## 現行構成 (2026-12-20 確認)
 
-| 経路 | インターフェース | アドレス | 上流 | ネットワーク |
-| --- | --- | --- | --- | --- |
-| 有線 | `en0` (サービス順 1、既定経路) | 192.168.1.92 | Cloud Gateway Ultra Port 4 | Default (VLAN 1) |
-| Wi-Fi | `en1` (電源オン) | 192.168.1.27 | Port 1 の ArcherAX10 | Default (VLAN 1) |
-| tailnet | `utun` | 100.124.133.105 | Tailscale | 5900 は grant 外 (iac-tailscale#13) |
+| 経路    | インターフェース               | アドレス        | 上流                       | ネットワーク                        |
+| ------- | ------------------------------ | --------------- | -------------------------- | ----------------------------------- |
+| 有線    | `en0` (サービス順 1、既定経路) | 192.168.1.92    | Cloud Gateway Ultra Port 4 | Default (VLAN 1)                    |
+| Wi-Fi   | `en1` (電源オン)               | 192.168.1.27    | Port 1 の ArcherAX10       | Default (VLAN 1)                    |
+| tailnet | `utun`                         | 100.124.133.105 | Tailscale                  | 5900 は grant 外 (iac-tailscale#13) |
 
 Air と ms-a2 は Default 上にいるため、同一 VLAN 内の通信をゲートウェイで遮断できない。ArcherAX10 は UniFi 管理外で VLAN を付与できないので、Wi-Fi は隔離の対象にできない。
 
@@ -18,28 +18,29 @@ Air と ms-a2 は Default 上にいるため、同一 VLAN 内の通信をゲー
 2. Cloud Gateway Ultra の Port 4 の Native Network を `studio` にし、Tagged は Block All にする。Port 4 には Studio だけが繋がり、`studio` 内に他の端末はいない。
 3. Zone-Based Firewall に zone `Studio` を作り、`studio` を所属させる。ポリシーは上から評価する。
 
-   | 送信元 | 宛先 | 条件 | 動作 |
-   | --- | --- | --- | --- |
-   | Internal, VPN, External, Hotspot | Studio | TCP 5900, 3283, 5988 | Block (ログ有効) |
-   | Internal | Studio | UDP 41641 (Tailscale 直結) | Allow |
-   | Internal, VPN, External, Hotspot | Studio | その他 | Block (ログ有効) |
-   | Studio | Gateway | DNS, DHCP, UniFi OS (TCP 443) | Allow |
-   | Studio | External | 全て | Allow |
-   | Studio | Internal | Return Traffic のみ | Allow |
+   | 送信元                           | 宛先     | 条件                          | 動作             |
+   | -------------------------------- | -------- | ----------------------------- | ---------------- |
+   | Internal, VPN, External, Hotspot | Studio   | TCP 5900, 3283, 5988          | Block (ログ有効) |
+   | Internal                         | Studio   | UDP 41641 (Tailscale 直結)    | Allow            |
+   | Internal, VPN, External, Hotspot | Studio   | その他                        | Block (ログ有効) |
+   | Studio                           | Gateway  | DNS, DHCP, UniFi OS (TCP 443) | Allow            |
+   | Studio                           | External | 全て                          | Allow            |
+   | Studio                           | Internal | Return Traffic のみ           | Allow            |
 
    TCP 3283 と 5988 はリモートマネージメント (ARD) の待受で、5900 と同じ画面操作の経路になる。
+
 4. Studio の Wi-Fi を止める。`modules/darwin/wired-only.nix` が `networksetup` でサービスと電源を切り、読み戻しが一致しなければ switch を失敗させる。
 
 ## 接続への影響
 
-| 対象 | 影響 |
-| --- | --- |
-| Tailscale (SSH、出口ノード、ARTEX の serve) | 継続する。直結は UDP 41641 の許可で VLAN 間ルーティングになる。拒否されると DERP 中継に落ち、ms-a2 の observer が `relay` として記録する |
-| Air からの画面共有トンネル | SSH over Tailscale なので変化しない |
-| LAN 内の Bonjour、AirPlay、ネットワーク上の共有 | VLAN を越えないので使えなくなる。AWDL を使う AirDrop と Universal Control は影響を受けない想定で、検証で確かめる |
-| UniFi のローカル API (`UNIFI_HOST`) | ゲートウェイの `192.168.40.1` 経由で到達する。証明書の名前がアドレスに依存する場合は `UNIFI_HOST` を DNS 名にする |
-| アドレスを参照する設定 | dotfiles では `docs/operations.md` の記述と `tests/ms-a2-tailnet-observer.sh` の合成データだけ。どちらも動作には影響しない |
-| 適用中の切断 | Port 4 の変更で Studio の DHCP が再取得されるまで数秒切れる。T3 Code のセッションは Tailscale の再接続後に戻る |
+| 対象                                            | 影響                                                                                                                                     |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Tailscale (SSH、出口ノード、ARTEX の serve)     | 継続する。直結は UDP 41641 の許可で VLAN 間ルーティングになる。拒否されると DERP 中継に落ち、ms-a2 の observer が `relay` として記録する |
+| Air からの画面共有トンネル                      | SSH over Tailscale なので変化しない                                                                                                      |
+| LAN 内の Bonjour、AirPlay、ネットワーク上の共有 | VLAN を越えないので使えなくなる。AWDL を使う AirDrop と Universal Control は影響を受けない想定で、検証で確かめる                         |
+| UniFi のローカル API (`UNIFI_HOST`)             | ゲートウェイの `192.168.40.1` 経由で到達する。証明書の名前がアドレスに依存する場合は `UNIFI_HOST` を DNS 名にする                        |
+| アドレスを参照する設定                          | dotfiles では `docs/operations.md` の記述と `tests/ms-a2-tailnet-observer.sh` の合成データだけ。どちらも動作には影響しない               |
+| 適用中の切断                                    | Port 4 の変更で Studio の DHCP が再取得されるまで数秒切れる。T3 Code のセッションは Tailscale の再接続後に戻る                           |
 
 ## 検証
 
