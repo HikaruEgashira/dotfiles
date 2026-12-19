@@ -21,6 +21,13 @@ def run(*args, cwd=None, input=None):
     subprocess.run(args, cwd=cwd, input=input, check=True, capture_output=True)
 
 
+attest_spec = importlib.util.spec_from_file_location(
+    "provenance_attest", Path(__file__).resolve().parents[1] / "scripts/provenance-attest.py"
+)
+attest = importlib.util.module_from_spec(attest_spec)
+attest_spec.loader.exec_module(attest)
+
+
 class ProvenanceTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -114,6 +121,27 @@ class ProvenanceTest(unittest.TestCase):
         self.assertEqual(module.file_digest(self.root, "check.sh"), digest)
         with self.assertRaisesRegex(module.VerifyError, "not a file"):
             module.file_digest(self.root, "untracked.sh")
+
+    def owner_attest(self, key="signer"):
+        for name in attest.CHECK_INPUTS:
+            (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / name).write_text(name + "\n")
+        self.commit()
+        argv = sys.argv
+        sys.argv = ["attest", "--root", str(self.root), "--key", str(self.keys / key), "--signers-ref", "HEAD"]
+        try:
+            return attest.main()
+        finally:
+            sys.argv = argv
+
+    def test_owner_attest_verifies_untracked(self):
+        self.assertEqual(self.owner_attest(), 0)
+        path = self.root / module.PROVENANCE_DIR / "attestation.json"
+        self.assertEqual(module.git(self.root, "ls-files", str(path)), b"")
+        module.verify(self.root, path, "HEAD")
+
+    def test_owner_attest_rejects_unlisted_key(self):
+        self.assertEqual(self.owner_attest(key="push"), 1)
 
     def test_rev_pins_verified_commit(self):
         path = self.attest()

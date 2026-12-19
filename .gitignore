@@ -3,3 +3,6 @@ result-*
 .claude/scheduled_tasks.lock
 docs/ideation/
 __pycache__/
+
+# switch 前に owner が手元で生成する来歴 (scripts/provenance-attest.py)
+/.github/provenance/attestation.json
