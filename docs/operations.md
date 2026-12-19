@@ -556,6 +556,39 @@ Home Manager の activation ごとに `scripts/telemetry-scan.py` が背景で�
 
 `disabled` でも `domains` を書けば多層防御として遮断される。opt-out の可否はバイナリの文字列で判断せず、上流 docs か実装 (`--help`、bundle 内の設定読み込み処理) で確かめる。
 
+### 4.11 停電・tailnet 断からの復旧と常時観測 (module: `hosts/ms-a2/tailnet-observer.nix`)
+
+常時稼働の ms-a2 が 1 分ごとに mac-studio を `tailscale ping` で観測する。ms-a2 は `tag:untrusted-dev` なので TCP は ACL (iac-tailscale) で届かず、ACL の外にある disco ping だけを使う。mac-studio には書き込まず、判定結果で mac-studio を操作しない (threat-model §1)。ms-a2 の観測は侵害時に偽れるので、補助の信号として扱う。
+
+| sample     | 意味                                                          |
+| ---------- | ------------------------------------------------------------- |
+| `ok`       | 直接経路で pong                                               |
+| `relay`    | DERP 経由で pong。正常扱い (NAT の都合で起こる)               |
+| `no-pong`  | 制御面は online だが disco が届かない (経路・休止の途中など)  |
+| `offline`  | 制御面も offline で disco も届かない (電源・休止・回線)       |
+| `observer` | ms-a2 自身の tailscaled が Running でない。対象の判定にしない |
+| `unknown`  | peer が netmap に無い、出力を解釈できない                     |
+
+同じ異常が 3 回連続で `investigate`、正常 2 回連続で `recovered`。150 秒を超える空白は連続とみなさない。
+
+```bash
+journalctl -u tailnet-observer -p warning --since today   # 障害・回復・観測欠落の遷移だけ
+journalctl -u tailnet-observer -n 5                       # 毎分の sample と判定
+sudo jq . /var/lib/private/tailnet-observer/state.json
+systemctl list-timers tailnet-observer.timer
+```
+
+外部の欠測監視 (Healthchecks.io などの dead-man switch) へ送るときは、ping URL を root 0600 で `/etc/credstore/tailnet-observer.observer` (ms-a2 自身の観測が動いている) と `/etc/credstore/tailnet-observer.mac-studio` (mac-studio の判定) に置く。無ければ外部へ何も送らない。正常と回復は URL へ、障害は `URL/fail` へ空の POST をし、判定保留と観測欠落では送らない。URL は curl の設定として標準入力で渡し、argv と journal に残さない。ms-a2 は信頼区分が低いので、置く URL はそのチェックにしか送れない送信専用のものに限り、管理 API キーは置かない。撤回はファイルを消すだけでよい。
+
+障害時は次の順に確かめる。
+
+1. `observer` / 観測欠落: ms-a2 自身の tailscaled と回線を先に疑う。mac-studio の停止とは断定しない
+2. `offline`: mac-studio の電源・休止 (`pmset -g log | grep -E 'Sleep|Wake'`)・回線。停電後なら現地で電源投入と FileVault 解除、GUI ログインを順に行う。T3 Code は login 後の起動補完で戻る
+3. `no-pong` が続くが他端末からは届く: ms-a2 側の経路を疑う
+4. 復旧は `recovered` と、Air からの T3 Code の HTTPS 応答で確かめる
+
+停電後の自動起動 (`pmset -c autorestart 1`) と ms-a2 の UEFI の AC 復帰は管理者操作で、暗号化ディスクの解除は引き続き人が行う。
+
 ## 5. 緊急時 / ロールバック
 
 ### 5.1 直近の switch を巻き戻す
