@@ -8,6 +8,7 @@
     ./gh-runner.nix
     ./gypxy.nix
     ./claude-runner.nix
+    ./tailnet-observer.nix
     ../../modules/nixos/telemetry.nix
   ];
 
