@@ -59,3 +59,7 @@ Nix flake + nix-darwin + home-manager で aarch64-darwin の環境を宣言管�
 ## skills-install-convention ([[skills-install-convention]])
 How to install agent skills on this machine — npx skills CLI, ~/.agents/skills shared dir, symlinks for claude-code and codex
 <!-- agentops:dreaming:end -->
+
+## macOS のプライバシー保護
+
+SSH (Tailscale SSH を含む) 越しに、他 app の container (`~/Library/Containers/<他 app>`) や TCC で保護された場所を読まない。相手の画面に、要求元が分かりにくい許可ダイアログが出る。必要な値 (Secretive の公開鍵など) は本人に app の画面から取り出してもらう。

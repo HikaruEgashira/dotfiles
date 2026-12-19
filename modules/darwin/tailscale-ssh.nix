@@ -18,12 +18,14 @@ let
   port = lib.optionalString (
     config.dotfiles.tailscalePort != null
   ) " --port=${toString config.dotfiles.tailscalePort}";
-  daemon = pkgs.writeShellScript "tailscaled-launch" ''
-    if [ -d ${gui} ]; then
-      exec ${pkgs.tailscale}/bin/tailscaled --tun=userspace-networking${port}
-    fi
-    exec ${pkgs.tailscale}/bin/tailscaled${port}
-  '';
+  # /bin/sh から Mach-O 本体を直接 exec し、TCC の確認画面と許可の識別子を tailscaled にする (lib/tailscaled-tcc.nix)
+  tailscaled = import ../../lib/tailscaled-tcc.nix pkgs;
+  daemon = lib.concatStringsSep "; " [
+    # makeWrapper が足していた lsof (localapi の接続元照合に使う) を引き継ぐ
+    "export PATH=${pkgs.lsof}/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+    "if [ -d ${gui} ]; then exec ${tailscaled}/bin/tailscaled --tun=userspace-networking${port}; fi"
+    "exec ${tailscaled}/bin/tailscaled${port}"
+  ];
 
   # OSS 側が tailnet に載ったのを確認してから GUI 版を外すので、移行中に tailnet から落ちない
   retire = pkgs.writeShellScript "tailscale-gui-retire" ''
@@ -52,7 +54,8 @@ in
     services.tailscale.enable = true;
 
     launchd.daemons = {
-      tailscaled.command = lib.mkForce "${daemon}";
+      # nix-darwin が /bin/sh -c "wait4path && exec <command>" で包む。中も /bin/sh なので連鎖に nix の bash が入らない
+      tailscaled.command = lib.mkForce "/bin/sh -c ${lib.escapeShellArg daemon}";
       tailscaled.serviceConfig.KeepAlive = true;
       tailscale-gui-retire.serviceConfig = {
         Label = "dev.egahika.tailscale-gui-retire";

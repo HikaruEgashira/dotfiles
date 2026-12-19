@@ -108,6 +108,8 @@ in
               stateDir
               "--tailscale"
               "${pkgs.tailscale}/bin/tailscale"
+              "--tailscaled"
+              "${import ../../../lib/tailscaled-tcc.nix pkgs}/bin/tailscaled"
               "--bw"
               "${aquaBin}/bw"
             ]
