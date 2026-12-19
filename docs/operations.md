@@ -825,11 +825,27 @@ gh extension の symlink が dangling になった時の復旧は 4.8。
 
 ### owner による来歴の生成
 
-CI には署名鍵を置かない。owner が switch する端末で、Secure Enclave の専用鍵で署名する。push 用の鍵と sudo 用の鍵は使わない。
+CI には署名鍵を置かない。署名は macbook-air の Secretive (Secure Enclave) にある専用鍵で行う。mac-studio と ms-a2 には Secretive が無く、鍵を置かない。push 用の鍵と sudo 用の鍵は使わない。
 
-1. 初回だけ: Secretive で専用鍵 `dotfiles-provenance` を作る (Touch ID 必須)。公開鍵を `~/.ssh/dotfiles-provenance.pub` に保存する。`.github/provenance/allowed_signers` に `owner namespaces="hikaevi-provenance" <鍵の種類> <公開鍵>` の 1 行を加え、PR で main に入れる。switch は `origin/main` の allowed_signers だけを信頼する。
-2. 毎回: `git fetch && git merge --ff-only origin/main` で main に揃え、未 commit の変更を退避する。
-3. `SSH_AUTH_SOCK=~/Library/Containers/com.maxgoedjen.Secretive.SecretAgent/Data/socket.ssh python3 -I scripts/provenance-attest.py --key ~/.ssh/dotfiles-provenance.pub` を実行する。Touch ID の確認が出る。来歴は git 管理外の `.github/provenance/attestation.json` に書き出され、その場で検証される。
-4. `nix run .#switch` を実行する。
+| 項目     | 内容                                                                                                                                                                                                                  |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 鍵       | Secretive の `dotfiles-provenance`。ECDSA P-256、Secure Enclave の外に出せない。Require Authentication を有効にし、署名ごとに Touch ID を求める                                                                       |
+| 権限     | `origin/main` の `.github/provenance/allowed_signers` に principal `owner`、namespace `hikaevi-provenance` だけで登録する。git の commit 署名や SSH ログインには使えない                                              |
+| 影響     | この鍵で署名した来歴があれば、その commit を `nix run .#switch` で適用できる。対象は main を読む全 host (mac-studio、macbook-air、ms-a2)。署名は commit の tree と build 入力に結び付き、別の commit には流用できない |
+| 残る危険 | Air が侵害されると、Touch ID を通した 1 回の署名で任意の commit を承認できる。Touch ID の画面に署名対象は出ない。switch 前に、署名する commit が `origin/main` と一致することを確かめる                               |
+| 撤回     | allowed_signers から該当行を消す PR を main に入れ、Secretive で鍵を削除する。各 host は `git fetch` 後の switch から旧来歴を拒否する。fetch していない host は古い `origin/main` を信頼し続ける                      |
+
+初回の登録 (本人):
+
+1. Air の Secretive で「+」から `dotfiles-provenance` を作り、Require Authentication を有効にする。Touch ID を求められる。
+2. Secretive の「Copy Public Key」で公開鍵を取り出し、Air の `~/.ssh/dotfiles-provenance.pub` に保存する。公開鍵は秘密情報ではない。
+3. allowed_signers の PR を作る。中身は `owner namespaces="hikaevi-provenance" ecdsa-sha2-nistp256 <公開鍵>` の 1 行だけ。merge で信頼が有効になる。
+
+毎回の適用 (Air で署名し、適用先の host で検証する):
+
+1. 適用先の host と Air の両方を `git fetch && git merge --ff-only origin/main` で同じ commit にし、`git rev-parse HEAD` が一致することを確かめる。追跡ファイルの未 commit 変更は退避する。
+2. Air: `SSH_AUTH_SOCK=~/Library/Containers/com.maxgoedjen.Secretive.SecretAgent/Data/socket.ssh python3 -I scripts/provenance-attest.py --key ~/.ssh/dotfiles-provenance.pub` を実行する。Touch ID で署名し、来歴は git 管理外の `.github/provenance/attestation.json` に書き出されて、その場で検証される。
+3. 適用先: `mkdir -p .github/provenance && ssh macbook-air cat dotfiles/.github/provenance/attestation.json > .github/provenance/attestation.json` で来歴を取り込み、`python3 -I scripts/provenance-verify.py --signers-ref origin/main` で検証する。転送路は信頼しない。来歴の真正性は署名で確かめる。
+4. 適用先: `nix run .#switch` を実行する。
 
 来歴は commit ごとに作り直す。HEAD が変わると tree digest が一致せず、switch は止まる。
