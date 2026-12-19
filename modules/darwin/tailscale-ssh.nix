@@ -14,11 +14,15 @@ let
   state = "${ts} status --json 2>/dev/null | ${jq} -r '.BackendState // empty'";
 
   # GUI 版が残る間は utun と経路を奪い合わないよう userspace で並走させる。SSH は netstack が終端する
+  # 既定は state に保存された乱数ポートで、上流の firewall で許可するポートが定まらない
+  port = lib.optionalString (
+    config.dotfiles.tailscalePort != null
+  ) " --port=${toString config.dotfiles.tailscalePort}";
   daemon = pkgs.writeShellScript "tailscaled-launch" ''
     if [ -d ${gui} ]; then
-      exec ${pkgs.tailscale}/bin/tailscaled --tun=userspace-networking
+      exec ${pkgs.tailscale}/bin/tailscaled --tun=userspace-networking${port}
     fi
-    exec ${pkgs.tailscale}/bin/tailscaled
+    exec ${pkgs.tailscale}/bin/tailscaled${port}
   '';
 
   # OSS 側が tailnet に載ったのを確認してから GUI 版を外すので、移行中に tailnet から落ちない
@@ -37,6 +41,11 @@ let
 in
 {
   options.dotfiles.tailscaleExitNode = lib.mkEnableOption "exit node の広告";
+  options.dotfiles.tailscalePort = lib.mkOption {
+    type = lib.types.nullOr lib.types.port;
+    default = null;
+    description = "tailscaled の WireGuard UDP ポート。null は tailscaled の既定";
+  };
 
   config = {
     dotfiles.tailscaleGui = false;
