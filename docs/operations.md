@@ -820,3 +820,14 @@ gh extension の symlink が dangling になった時の復旧は 4.8。
 - subject `tree` の sha256 は `.github/provenance` を除いた `git ls-tree -r -z HEAD` の digest、`resolvedDependencies` は HEAD の commit にある検査入力ファイルの sha256 である。どちらかが一致しなければ失敗する。
 - 追跡ファイルに未 commit の変更 (stage 済みを含む) があると失敗する。switch は検証した commit を `git+file://$root?rev=<HEAD>` で固定して build するので、作業木の内容は適用されない。
 - `nix run .#homeConfigurations.hikae.activationPackage` の経路は変えない。
+
+### owner による来歴の生成
+
+CI には署名鍵を置かない。owner が switch する端末で、Secure Enclave の専用鍵で署名する。push 用の鍵と sudo 用の鍵は使わない。
+
+1. 初回だけ: Secretive で専用鍵 `dotfiles-provenance` を作る (Touch ID 必須)。公開鍵を `~/.ssh/dotfiles-provenance.pub` に保存する。`.github/provenance/allowed_signers` に `owner namespaces="hikaevi-provenance" <鍵の種類> <公開鍵>` の 1 行を加え、PR で main に入れる。switch は `origin/main` の allowed_signers だけを信頼する。
+2. 毎回: `git fetch && git merge --ff-only origin/main` で main に揃え、未 commit の変更を退避する。
+3. `SSH_AUTH_SOCK=~/Library/Containers/com.maxgoedjen.Secretive.SecretAgent/Data/socket.ssh python3 -I scripts/provenance-attest.py --key ~/.ssh/dotfiles-provenance.pub` を実行する。Touch ID の確認が出る。来歴は git 管理外の `.github/provenance/attestation.json` に書き出され、その場で検証される。
+4. `nix run .#switch` を実行する。
+
+来歴は commit ごとに作り直す。HEAD が変わると tree digest が一致せず、switch は止まる。
