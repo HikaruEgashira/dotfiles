@@ -206,7 +206,7 @@ global は `(State = 1)` または `(State = 2)`、stealth は `on`、blockall �
 
 5. **画面共有の試験は別途承認後に限る。** 現状は手順 6 に進む。
 
-   - 2026-12-20 時点の経路: tailnet は HikaruEgashira/iac-tailscale#13 で Studio の TCP 5900 を grant から外し、Air から Tailscale IPv4 / IPv6 の 5900 が TIMEOUT、5901 が REFUSED (ACL 通過) を確認済み。LAN は Ethernet (`en0`, `192.168.1.92`) が Cloud Gateway Ultra の Port 4、Wi-Fi (`en1`, `192.168.1.27`) が Port 1 の ArcherAX10 経由で、どちらも Default (VLAN 1) に同居する。同一 VLAN 内は上流で遮断できないため、LAN 側の独立した遮断は Studio の専用 VLAN 化 (iac-unifi) が前提。
+   - 2026-12-20 時点の経路: tailnet は HikaruEgashira/iac-tailscale#13 で Studio の TCP 5900 を grant から外し、Air から Tailscale IPv4 / IPv6 の 5900 が TIMEOUT、5901 が REFUSED (ACL 通過) を確認済み。LAN は Ethernet (`en0`, `192.168.1.92`) が Cloud Gateway Ultra の Port 4、Wi-Fi (`en1`, `192.168.1.27`) が Port 1 の ArcherAX10 経由で、どちらも Default (VLAN 1) に同居する。同一 VLAN 内は上流で遮断できないため、LAN 側の独立した遮断は Studio の専用 VLAN 化が前提。構成・影響・検証・復旧は [mac-studio-vlan.md](mac-studio-vlan.md)。
    - 独立した遮断の例は Studio を専用 VLAN に隔離し、同一セグメントの端末間通信も禁止して、上流と tailnet の両方で直接の TCP 5900 を拒否する構成。通常の WAN 側フィルタだけでは同一 LAN を保護できない。全経路での独立した遮断と PF の再ロード・検証が前提となる。
    - 許可ユーザが hikae のみ、VNC 互換パスワードとゲストの操作要求が無効であることを確認する。永続設定は disabled のまま `sudo launchctl load -F /System/Library/LaunchDaemons/com.apple.screensharing.plist` で一時起動する。直通接続の失敗と Studio の `nc -w 2 127.0.0.1 5900` の RFB 応答を確認する。
    - Air で `sh scripts/mac-studio-screen.sh` を実行し、SSH のホスト鍵を照合する。別の端末で `nc -w 2 127.0.0.1 15900` の RFB 応答と `open vnc://127.0.0.1:15900` での認証・操作を確認する。両 Mac のローカルプロセスも接続できるため画面共有の認証を維持する。

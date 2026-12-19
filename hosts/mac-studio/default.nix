@@ -7,6 +7,7 @@ _:
     ../../modules/darwin/nix.nix
     ../../modules/darwin/security.nix
     ../../modules/darwin/screen-sharing-firewall.nix
+    ../../modules/darwin/wired-only.nix
     ../../modules/darwin/native-apps.nix
     ../../modules/darwin/claude-code.nix
     ../../modules/darwin/t3code.nix
@@ -18,6 +19,9 @@ _:
 
   # 外出先のスマホと macbook-air の通信を自宅回線から出す。低区分の ms-a2 は経由させない
   dotfiles.tailscaleExitNode = true;
+
+  # 専用 VLAN の Internal → Studio で許可する直結用ポート (docs/mac-studio-vlan.md)
+  dotfiles.tailscalePort = 41641;
 
   # 無操作時も Tailscale の出口ノードと T3 Code への接続を維持する
   power.sleep.computer = "never";
