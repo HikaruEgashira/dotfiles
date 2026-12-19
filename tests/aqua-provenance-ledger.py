@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """aqua.yaml の全 package が scripts/aqua-provenance.sh / registry.yaml の checksum 照合対象か provenance-ledger.tsv にあることを offline で確かめる。"""
 import importlib
+import json
 import re
 import sys
 from pathlib import Path
@@ -45,12 +46,33 @@ def check(aqua_text: str, script_text: str, ledger_text: str, registry_text: str
     return errors
 
 
+def check_gypxy(text: str, entries: list[dict]) -> list[str]:
+    versions = re.findall(r"^  - name: gh-intel/gh-intel@gypxy/(v[0-9.]+)$", text, re.M)
+    if len(versions) != 1:
+        return ["expected one gypxy pin"]
+    version = versions[0]
+    prefix = f"github_release/github.com/gh-intel/gh-intel/gypxy/{version}/gypxy_{version}"
+    errors = []
+    for target in ("darwin_amd64", "darwin_arm64", "linux_amd64", "linux_arm64"):
+        key = f"{prefix}_{target}.tar.gz"
+        matches = [entry for entry in entries if entry.get("id") == key]
+        if (
+            len(matches) != 1
+            or matches[0].get("algorithm") != "sha256"
+            or not re.fullmatch(r"[0-9a-fA-F]{64}", matches[0].get("checksum") or "")
+        ):
+            errors.append(f"{key}: expected one SHA-256 in aqua-checksums.json")
+    return errors
+
+
 def main() -> int:
     aqua_text = (aqua / "aqua.yaml").read_text()
     script_text = (root / "scripts/aqua-provenance.sh").read_text()
     ledger_text = (aqua / "provenance-ledger.tsv").read_text()
     registry_text = (aqua / "registry.yaml").read_text()
     errors = check(aqua_text, script_text, ledger_text, registry_text)
+    entries = json.loads((aqua / "aqua-checksums.json").read_text())["checksums"]
+    errors.extend(check_gypxy(aqua_text, entries))
     for e in errors:
         print(f"FAIL: {e}", file=sys.stderr)
     if errors:
