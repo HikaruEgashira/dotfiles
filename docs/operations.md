@@ -168,6 +168,57 @@ blockall は ALF の非必須な受信を遮断するため、忘れた dev serv
 
 global は `(State = 1)` または `(State = 2)`、stealth は `on`、blockall は `blocking all non-essential incoming connections` を確認する。activation も同じ実効値を検証し、setter 失敗や不一致を終了コード 1 にする (`nix run .#switch` が失敗する)。
 
+**Mac Studio の画面共有**
+
+**画面共有とリモートマネージメントは再起動後も無効に保つ。** PF の再読込や再起動で専用ルールが消える。消失中も全非 loopback 経路の TCP 5900 を遮断できる独立した制御を検証するまで、試験目的でも起動しない。ALF の blockall は維持するが、これだけで画面共有の遮断を保証しない。このモジュールは専用ファイルだけを配布する。自動ロードや監視による再起動を行わない。監視から停止までの間にも接続が成立し得る。
+
+1. Studio の「システム設定 → 一般 → 共有」で両サービスがオフ、`sudo lsof -nP -iTCP:5900 -sTCP:LISTEN` が空であることを確認する。`launchctl print-disabled system` で `com.apple.screensharing` が disabled、`launchctl print system/com.apple.screensharing` で未登録を確認する。配布を承認した後に Studio の `~/dotfiles` の main から `nix run .#switch` で配布する。switch は ALF 等の他の OS 設定も再適用する。配布前の構文検査には `bash tests/screen-sharing-firewall.sh` を使う。
+2. 後日の試験時はローカルコンソールで次を順に実行する。各段階で異常があれば中止する。Apple 標準の `/etc/pf.conf` と実効フィルタの両方に `anchor "com.apple/*"` があり、専用 anchor が未使用であることを確認する。既存の TCP 5900 state は新規ルールを迂回し得る。該当接続を終了して state の消滅を待つ。全 state は消去しない。
+
+   ```sh
+   anchor=com.apple/000.dev.egahika.screensharing
+   rules=/etc/pf.anchors/dev.egahika.screensharing
+   sudo pfctl -nf "$rules"
+   sudo pfctl -s info
+   sudo pfctl -s References
+   sudo pfctl -sr
+   sudo pfctl -a com.apple -s Anchors
+   sudo pfctl -a '*' -vvsr
+   sudo pfctl -ss
+   ```
+
+3. PF が既に有効でも `-E` で試験用の参照を一つ取得し、表示された Token を復元用に記録する。専用 anchor だけにロードする。Token が取得できない場合は中止する。ロード以降に失敗したら手順 6 に進む。
+
+   ```sh
+   sudo pfctl -E
+   sudo pfctl -a "$anchor" -f "$rules"
+   sudo pfctl -s info
+   sudo pfctl -a '*' -vvsr
+   sudo pfctl -a "$anchor" -vvsr
+   ```
+
+4. 画面共有を停止したまま PF を検証する。
+
+   - PF が Enabled で、対象インターフェースの skip、先行する quick、変換や他の anchor による迂回がないことを確認する。ワイルドカード直下は名前順で、`000.` だけでは先頭を保証できない。
+   - `on ! lo0` で非 loopback の受信を、宛先 `any` で IPv4 / IPv6 の TCP 5900 を対象にする。宛先を `(self)` にした版 (v7) は遮断を確認できず、送信元と宛先を固定した版 (v8, 2026-12-20 再試験) で `.91 → .92:5900` が投入中だけ TIMEOUT・Packets 0 → 4・撤去後の独立照合 7 項目一致を確認した。宛先を `any` にしたため、出口ノード利用端末から外部の TCP 5900 への通過通信も遮断する。SSH、DNS への影響がないことを確認する。
+   - ms-a2 から Studio の Ethernet・Wi-Fi の各 IPv4 / IPv6 へ、Air から Tailscale の IPv4 / IPv6 へ各 1 回接続する。Linux は `nc -vz -w 3 ADDRESS 5900`、macOS は `nc -vz -G 3 ADDRESS 5900`。各試行の前後で `sudo pfctl -a "$anchor" -vvsr` のパケット数増加と接続失敗を照合する。待受がないだけでも接続は失敗する。上流で遮断された経路は PF 未検証として区別する。検証のために既存の遮断を解除しない。
+   - アドレス変更や VPN 再接続後にも確認する。専用ルールの消失試験は待受停止中に限り、手順 6 で撤去しても独立した遮断が機能することを別端末と遮断側のログで確認する。
+
+5. **画面共有の試験は別途承認後に限る。** 現状は手順 6 に進む。
+
+   - 2026-12-20 時点の経路: tailnet は HikaruEgashira/iac-tailscale#13 で Studio の TCP 5900 を grant から外し、Air から Tailscale IPv4 / IPv6 の 5900 が TIMEOUT、5901 が REFUSED (ACL 通過) を確認済み。LAN は Ethernet (`en0`, `192.168.1.92`) が Cloud Gateway Ultra の Port 4、Wi-Fi (`en1`, `192.168.1.27`) が Port 1 の ArcherAX10 経由で、どちらも Default (VLAN 1) に同居する。同一 VLAN 内は上流で遮断できないため、LAN 側の独立した遮断は Studio の専用 VLAN 化 (iac-unifi) が前提。
+   - 独立した遮断の例は Studio を専用 VLAN に隔離し、同一セグメントの端末間通信も禁止して、上流と tailnet の両方で直接の TCP 5900 を拒否する構成。通常の WAN 側フィルタだけでは同一 LAN を保護できない。全経路での独立した遮断と PF の再ロード・検証が前提となる。
+   - 許可ユーザが hikae のみ、VNC 互換パスワードとゲストの操作要求が無効であることを確認する。永続設定は disabled のまま `sudo launchctl load -F /System/Library/LaunchDaemons/com.apple.screensharing.plist` で一時起動する。直通接続の失敗と Studio の `nc -w 2 127.0.0.1 5900` の RFB 応答を確認する。
+   - Air で `sh scripts/mac-studio-screen.sh` を実行し、SSH のホスト鍵を照合する。別の端末で `nc -w 2 127.0.0.1 15900` の RFB 応答と `open vnc://127.0.0.1:15900` での認証・操作を確認する。両 Mac のローカルプロセスも接続できるため画面共有の認証を維持する。
+
+6. 試験終了時または異常時に復元する。
+
+   - 一時起動していれば直ちに `sudo launchctl bootout system/com.apple.screensharing` で停止し、転送を Ctrl-C で終了する。手順 1 の停止条件と該当 state の消滅を確認する。停止できなければネットワークを隔離して PF は残す。
+   - 今回ロードしたルールと一致する場合だけ `sudo pfctl -a "$anchor" -F rules` で専用ルールを消去する。`sudo pfctl -a "$anchor" -sr` が空であることを確認し、今回取得した参照だけを `sudo pfctl -X TOKEN` で解放する。ロード失敗時にも取得済みの参照を解放する。全体の無効化やメインルールの再読込は行わない。
+   - `sudo pfctl -s info` と `sudo pfctl -s References` で復元を確認する。配布も撤回する場合は import を取り除いた main から switch する。再起動後も両サービスがオフで待受がないことを再確認する。
+
+**ALF の設定変更（画面共有の試験中は禁止）**
+
 一時的に blockall だけを解除する場合 (次回 switch で on に戻る):
 
 ```bash
