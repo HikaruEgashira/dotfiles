@@ -168,6 +168,14 @@ blockall は ALF の非必須な受信を遮断するため、忘れた dev serv
 
 global は `(State = 1)` または `(State = 2)`、stealth は `on`、blockall は `blocking all non-essential incoming connections` を確認する。activation も同じ実効値を検証し、setter 失敗や不一致を終了コード 1 にする (`nix run .#switch` が失敗する)。
 
+**Mac Studio の画面共有**
+
+ALF の blockall を維持する。MacBook Air から既存の Tailscale SSH (TCP 22) で Mac Studio の loopback TCP 5900 に転送する。LAN や tailnet に 5900 の許可を追加しない。既存の SSH 認可が適用される。転送中は Air 上の他のローカルプロセスも接続できるため、画面共有の認証を維持する。
+
+1. Studio で上記の ALF 実効値と `tailscale status` を確認する。`nc -w 2 127.0.0.1 5900` で `RFB` が返ることを確認する。応答がなければ「システム設定 → 一般 → 共有」で画面共有とリモートマネージメントの状態を確認する。画面共有を有効にする場合は許可ユーザを hikae に限定し、VNC 互換パスワードは有効にしない。
+2. Air の dotfiles で `sh scripts/mac-studio-screen.sh` を起動する。初回は SSH ホスト鍵を照合する。別の端末で `nc -w 2 127.0.0.1 15900` が同じ RFB 応答を返すことを確認する。SSH が転送を拒否する場合は Tailscale SSH の認可とポート転送制限を確認する。
+3. Air で `open vnc://127.0.0.1:15900` を実行し、標準画面共有で認証後に表示と操作を確認する。終了時は画面共有を閉じ、転送元の端末で Ctrl-C を押す。switch は不要。
+
 一時的に blockall だけを解除する場合 (次回 switch で on に戻る):
 
 ```bash
