@@ -437,6 +437,8 @@ def main() -> None:
     ap.add_argument("--requester", action="append", required=True)
     ap.add_argument("--state-dir", required=True)
     ap.add_argument("--tailscale", required=True)
+    # launchd が起動する tailscaled 本体 (lib/tailscaled-tcc.nix)。CLI の隣の wrapper とは別の path
+    ap.add_argument("--tailscaled", required=True)
     ap.add_argument("--bw", required=True)
     ap.add_argument("unlock", nargs="+")
     args = ap.parse_args()
@@ -448,8 +450,7 @@ def main() -> None:
         out = subprocess.run([args.tailscale, "whois", "--json", ip], check=True, capture_output=True, text=True)
         return json.loads(out.stdout)
 
-    tailscaled = str(Path(args.tailscale).with_name("tailscaled"))
-    app = Approver(args, Vault(args.bw, args.unlock), whois, exe_peer_check(tailscaled))
+    app = Approver(args, Vault(args.bw, args.unlock), whois, exe_peer_check(args.tailscaled))
     status = json.loads(subprocess.run([args.tailscale, "status", "--json"], check=True, capture_output=True, text=True).stdout)
     app.self_user = status["Self"]["UserID"]
     sock = Path(args.socket)
