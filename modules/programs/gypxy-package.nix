@@ -9,7 +9,7 @@
 
 let
   aquaDir = ./aqua;
-  version = lib.pipe (builtins.readFile "${aquaDir}/aqua.yaml") [
+  version = lib.pipe (builtins.readFile (aquaDir + "/aqua.yaml")) [
     (lib.splitString "\n")
     (map (builtins.match "  - name: gh-intel/gh-intel@gypxy/(v[0-9.]+)"))
     (lib.findFirst (m: m != null) (throw "gypxy pin is missing in aqua.yaml"))
@@ -22,7 +22,7 @@ let
   id = "github_release/github.com/gh-intel/gh-intel/gypxy/${version}/${stem}.tar.gz";
   entry =
     lib.findFirst (c: c.id == id) (throw "${id} is missing in aqua-checksums.json")
-      (builtins.fromJSON (builtins.readFile "${aquaDir}/aqua-checksums.json")).checksums;
+      (builtins.fromJSON (builtins.readFile (aquaDir + "/aqua-checksums.json"))).checksums;
 in
 stdenvNoCC.mkDerivation {
   pname = "gypxy";
