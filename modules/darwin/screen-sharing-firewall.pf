@@ -1,0 +1,1 @@
+block drop in quick on ! lo0 proto tcp from any to (self) port 5900

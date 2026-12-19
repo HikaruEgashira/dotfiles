@@ -170,11 +170,53 @@ global は `(State = 1)` または `(State = 2)`、stealth は `on`、blockall �
 
 **Mac Studio の画面共有**
 
-ALF の blockall を維持する。MacBook Air から既存の Tailscale SSH (TCP 22) で Mac Studio の loopback TCP 5900 に転送する。LAN や tailnet に 5900 の許可を追加しない。既存の SSH 認可が適用される。転送中は Air 上の他のローカルプロセスも接続できるため、画面共有の認証を維持する。
+**画面共有とリモートマネージメントは再起動後も無効に保つ。** PF の再読込や再起動で専用ルールが消える。消失中も全非 loopback 経路の TCP 5900 を遮断できる独立した制御を検証するまで、試験目的でも起動しない。ALF の blockall は維持するが、これだけで画面共有の遮断を保証しない。このモジュールは専用ファイルだけを配布する。自動ロードや監視による再起動を行わない。監視から停止までの間にも接続が成立し得る。
 
-1. Studio で上記の ALF 実効値と `tailscale status` を確認する。`nc -w 2 127.0.0.1 5900` で `RFB` が返ることを確認する。応答がなければ「システム設定 → 一般 → 共有」で画面共有とリモートマネージメントの状態を確認する。画面共有を有効にする場合は許可ユーザを hikae に限定し、VNC 互換パスワードは有効にしない。
-2. Air の dotfiles で `sh scripts/mac-studio-screen.sh` を起動する。初回は SSH ホスト鍵を照合する。別の端末で `nc -w 2 127.0.0.1 15900` が同じ RFB 応答を返すことを確認する。SSH が転送を拒否する場合は Tailscale SSH の認可とポート転送制限を確認する。
-3. Air で `open vnc://127.0.0.1:15900` を実行し、標準画面共有で認証後に表示と操作を確認する。終了時は画面共有を閉じ、転送元の端末で Ctrl-C を押す。switch は不要。
+1. Studio の「システム設定 → 一般 → 共有」で両サービスがオフ、`sudo lsof -nP -iTCP:5900 -sTCP:LISTEN` が空であることを確認する。`launchctl print-disabled system` で `com.apple.screensharing` が disabled、`launchctl print system/com.apple.screensharing` で未登録を確認する。配布を承認した後に Studio の `~/dotfiles` の main から `nix run .#switch` で配布する。switch は ALF 等の他の OS 設定も再適用する。配布前の構文検査には `bash tests/screen-sharing-firewall.sh` を使う。
+2. 後日の試験時はローカルコンソールで次を順に実行する。各段階で異常があれば中止する。Apple 標準の `/etc/pf.conf` と実効フィルタの両方に `anchor "com.apple/*"` があり、専用 anchor が未使用であることを確認する。既存の TCP 5900 state は新規ルールを迂回し得る。該当接続を終了して state の消滅を待つ。全 state は消去しない。
+
+   ```sh
+   anchor=com.apple/000.dev.egahika.screensharing
+   rules=/etc/pf.anchors/dev.egahika.screensharing
+   sudo pfctl -nf "$rules"
+   sudo pfctl -s info
+   sudo pfctl -s References
+   sudo pfctl -sr
+   sudo pfctl -a com.apple -s Anchors
+   sudo pfctl -a '*' -vvsr
+   sudo pfctl -ss
+   ```
+
+3. PF が既に有効でも `-E` で試験用の参照を一つ取得し、表示された Token を復元用に記録する。専用 anchor だけにロードする。Token が取得できない場合は中止する。ロード以降に失敗したら手順 6 に進む。
+
+   ```sh
+   sudo pfctl -E
+   sudo pfctl -a "$anchor" -f "$rules"
+   sudo pfctl -s info
+   sudo pfctl -a '*' -vvsr
+   sudo pfctl -a "$anchor" -vvsr
+   ```
+
+4. 画面共有を停止したまま PF を検証する。
+
+   - PF が Enabled で、対象インターフェースの skip、先行する quick、変換や他の anchor による迂回がないことを確認する。ワイルドカード直下は名前順で、`000.` だけでは先頭を保証できない。
+   - `on ! lo0` で非 loopback の受信を、`(self)` で動的な自ホスト宛て IPv4 / IPv6 を対象にする。出口ノードの通過通信、SSH、DNS への影響がないことも確認する。
+   - ms-a2 から Studio の Ethernet・Wi-Fi の各 IPv4 / IPv6 へ、Air から Tailscale の IPv4 / IPv6 へ各 1 回接続する。Linux は `nc -vz -w 3 ADDRESS 5900`、macOS は `nc -vz -G 3 ADDRESS 5900`。各試行の前後で `sudo pfctl -a "$anchor" -vvsr` のパケット数増加と接続失敗を照合する。待受がないだけでも接続は失敗する。上流で遮断された経路は PF 未検証として区別する。検証のために既存の遮断を解除しない。
+   - アドレス変更や VPN 再接続後にも確認する。専用ルールの消失試験は待受停止中に限り、手順 6 で撤去しても独立した遮断が機能することを別端末と遮断側のログで確認する。
+
+5. **画面共有の試験は別途承認後に限る。** 現状は手順 6 に進む。
+
+   - 独立した遮断の例は Studio を専用 VLAN に隔離し、同一セグメントの端末間通信も禁止して、上流と tailnet の両方で直接の TCP 5900 を拒否する構成。通常の WAN 側フィルタだけでは同一 LAN を保護できない。全経路での独立した遮断と PF の再ロード・検証が前提となる。
+   - 許可ユーザが hikae のみ、VNC 互換パスワードとゲストの操作要求が無効であることを確認する。永続設定は disabled のまま `sudo launchctl load -F /System/Library/LaunchDaemons/com.apple.screensharing.plist` で一時起動する。直通接続の失敗と Studio の `nc -w 2 127.0.0.1 5900` の RFB 応答を確認する。
+   - Air で `sh scripts/mac-studio-screen.sh` を実行し、SSH のホスト鍵を照合する。別の端末で `nc -w 2 127.0.0.1 15900` の RFB 応答と `open vnc://127.0.0.1:15900` での認証・操作を確認する。両 Mac のローカルプロセスも接続できるため画面共有の認証を維持する。
+
+6. 試験終了時または異常時に復元する。
+
+   - 一時起動していれば直ちに `sudo launchctl bootout system/com.apple.screensharing` で停止し、転送を Ctrl-C で終了する。手順 1 の停止条件と該当 state の消滅を確認する。停止できなければネットワークを隔離して PF は残す。
+   - 今回ロードしたルールと一致する場合だけ `sudo pfctl -a "$anchor" -F rules` で専用ルールを消去する。`sudo pfctl -a "$anchor" -sr` が空であることを確認し、今回取得した参照だけを `sudo pfctl -X TOKEN` で解放する。ロード失敗時にも取得済みの参照を解放する。全体の無効化やメインルールの再読込は行わない。
+   - `sudo pfctl -s info` と `sudo pfctl -s References` で復元を確認する。配布も撤回する場合は import を取り除いた main から switch する。再起動後も両サービスがオフで待受がないことを再確認する。
+
+**ALF の設定変更（画面共有の試験中は禁止）**
 
 一時的に blockall だけを解除する場合 (次回 switch で on に戻る):
 
