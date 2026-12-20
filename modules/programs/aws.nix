@@ -197,6 +197,16 @@ in
         role_session_name = local-apply
         source_profile    = sso-admin
 
+        # sisaku-security (034111987897) の iac-aws-operator-admin。Cloudflare CI token の secret
+        # (iac-cf/gh-intel-com/*-token) の WriteByAdminsOnly が許す principal で、operator が手で値を入れる
+        # (gh-intel/gh-intel.com docs/operations/cloudflare-tokens.md)。trust は 951 の SSO AdministratorAccess。
+        # 特権のため broker に載せず、host の CLI が sso-admin から assume する。
+        [profile cf-token-writer]
+        region            = ap-northeast-1
+        role_arn          = arn:aws:iam::034111987897:role/iac-aws-operator-admin
+        role_session_name = cf-token-writer
+        source_profile    = sso-admin
+
         # ARTEX の MicroVM オーケストレーション (ローカル launchd)。
         # 長期キーを持たず、sso-admin から artex-microvm-run を引受ける。
         [profile artex-microvm]
