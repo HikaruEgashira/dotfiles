@@ -9,7 +9,7 @@
 #   4   codex  : current 以外の Codex CLI release。auto-update が戻す
 #   4b  artex  : deploy 世代 (backups/ deploy-staging/) の新しい ARTEX_KEEP 個以外。直前世代へ戻せれば足りる
 #   5   trash  : 7 日以上放置されたゴミ箱
-#   6   podman : 未使用 image/container、CACHE_AGE_DAYS 起動していない停止済み VM、--podman-machine で指定した VM
+#   6   podman : 未使用 image/container、--podman-machine で明示した停止済み VM
 # 空き率に関係なく毎回やること:
 #   tombstone  : 退役した tool の state と sandbox fallback の .pnpm-store。宣言に無いので存在自体が drift
 #   sizes      : アプリデータの大きさを週次で記録し、前回比の増加を出す
@@ -281,7 +281,7 @@ step_trash() {
 
 step_podman() {
   command -v podman >/dev/null || return 0
-  local cutoff name info
+  local name last disk info
   if [ -n "$PODMAN_MACHINE" ]; then
     info=$(podman machine inspect --format '{{.State}}' "$PODMAN_MACHINE") || return 1
     if [ "$info" != stopped ]; then
@@ -292,19 +292,15 @@ step_podman() {
     run podman machine rm --force "$PODMAN_MACHINE"
   fi
   echo "==> podman: 未使用 image / 停止 container"
-  # machine が停止中は socket に繋がらない。VM 側の削除は下で扱うのでここでは止めない
+  # machine が停止中は socket に繋がらないので prune の失敗で止めない
   run podman system prune -f || echo "podman: 接続できないので system prune を飛ばす" >&2
-  # BSD date は -d を持たない
-  date --version >/dev/null 2>&1 || return 0
-  echo "==> podman: ${CACHE_AGE_DAYS}d 起動していない停止済み machine"
-  cutoff=$(date -d "${CACHE_AGE_DAYS} days ago" +%s)
-  for name in $(podman machine list --format '{{.Name}}' 2>/dev/null); do
-    name=${name%\*} # 既定 machine は Name 末尾に * が付く
-    info=$(podman machine inspect --format '{{.State}} {{.LastUp.Format "2006-01-02T15:04:05Z07:00"}}' "$name" 2>/dev/null) || continue
-    case "$info" in stopped\ *) ;; *) continue ;; esac
-    [ "$(date -d "${info#stopped }" +%s)" -lt "$cutoff" ] || continue
-    run podman machine rm --force "$name"
-  done
+  while IFS='|' read -r name last disk; do
+    name=${name%\*}
+    [ -n "$name" ] && [ "$name" != "$PODMAN_MACHINE" ] || continue
+    info=$(podman machine inspect --format '{{.State}}' "$name" 2>/dev/null) || continue
+    [ "$info" = stopped ] || continue
+    echo "  回収候補: podman machine $name (${disk}, 最終起動 ${last}) — --podman-machine $name"
+  done < <(podman machine list --format '{{.Name}}|{{.LastUp}}|{{.DiskSize}}' 2>/dev/null)
 }
 
 archive() { # path
@@ -362,12 +358,6 @@ report_candidates() {
   # staged 更新が無い Mac では du が失敗し、pipefail + errexit で report が途中で止まる
   staged=$(du -sh /System/Volumes/Preboot/*/cryptex1/proposed 2>/dev/null | cut -f1 || true)
   [ -z "$staged" ] || echo "  $staged  適用待ち macOS 更新 (Preboot)。sudo softwareupdate で適用: docs/operations.md 7.1" >&2
-  if command -v podman >/dev/null; then
-    while IFS='|' read -r name last disk; do
-      [ -n "$name" ] || continue
-      echo "  podman machine $name (${disk}, 最終起動 ${last}) — --podman-machine $name で回収" >&2
-    done < <(podman machine list --format '{{.Name}}|{{.LastUp}}|{{.DiskSize}}' 2>/dev/null)
-  fi
   odd=$HOME/Documents/Codex
   [ -e "$odd" ] && echo "  $(du -sh "$odd" 2>/dev/null | cut -f1)  $odd — $0 --archive <path> で S3 へ退避: docs/operations.md 7.2" >&2
   report_codex_workspaces >&2
