@@ -75,7 +75,7 @@ GUI アプリが登録する background item は次のとおり（app 側が管�
 | `com.tailscale.tailscaled`         | `modules/darwin/tailscale-ssh.nix` | 常駐          | OSS 版 Tailscale と Tailscale SSH を提供           |
 | `dev.egahika.tailscale-gui-retire` | `modules/darwin/tailscale-ssh.nix` | boot + 1 分毎 | OSS 版の接続と SSH の有効化を確認後に GUI 版を撤去 |
 
-Store の plist は `/nix` が未マウントでも読める通常ファイルとして配置する。Determinate の daemon / store / installer hook は使用しない。cloudflared daemon / Tunnelblick は下記「撤去」を参照。端末の VPN は Tailscale だけを使う。Mac Studio に手で入れた Cloudflare WARP (`com.cloudflare.1dot1dot1dot1.macos.warp.daemon` + `com.cloudflare.warp.updater`) は dotfiles で管理せず、自動接続しない (`mdm.xml` の `auto_connect = 0`) 切断状態で残す。cleanup の撤去対象にも入れない。
+Store の plist は `/nix` が未マウントでも読める通常ファイルとして配置する。Determinate の daemon / store / installer hook は使用しない。cloudflared daemon / Tunnelblick は下記「撤去済み」を参照。端末の VPN は Tailscale だけを使う。Mac Studio に手で入れた Cloudflare WARP (`com.cloudflare.1dot1dot1dot1.macos.warp.daemon` + `com.cloudflare.warp.updater`) は dotfiles で管理せず、自動接続しない (`mdm.xml` の `auto_connect = 0`) 切断状態で残す。
 
 ## linux (NixOS-WSL) の systemd user service
 
@@ -87,18 +87,18 @@ linux host では launchd の代わりに Home Manager が systemd user service 
 | `ssh-sign-agent` | home-manager (`modules/programs/ssh.nix`)   | 常駐 | `dev.egahika.ssh-sign-agent` + `ssh-sign-add` 相当    |
 | `ghtkn-agent`    | home-manager (`modules/programs/ghtkn.nix`) | 常駐 | `ghauth` が `systemctl --user start` と unlock を吸収 |
 
-## 撤去 (再出現したら drift)
+## 撤去済み
 
-残骸・重複。`scripts/launchd-cleanup.sh` を通常ユーザで実行して削除する（内部で必要な箇所だけ `sudo` を呼ぶ。冪等）。
+次の残骸は 2026-11-03 までに撤去した (#147、#210)。
 
-| 対象                                            | 理由                                                                   |
-| ----------------------------------------------- | ---------------------------------------------------------------------- |
-| `com.google.keystone.{agent,xpcservice}`        | plist が空 dict の死骸。`/Library/Google/GoogleSoftwareUpdate` も空    |
-| `com.cloudflare.cloudflared` daemon             | token ファイル欠落で起動失敗。CLI は nix (`pkgs.cloudflared`) で足りる |
-| `net.tunnelblick.tunnelblick{,.launcher}` + app | VPN プロファイルが空。`openvpn` は nix 管理                            |
+| 対象                                                                        | 撤去した理由                                                           |
+| --------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `com.google.keystone.{agent,xpcservice}`                                    | plist が空 dict だった。`/Library/Google/GoogleSoftwareUpdate` も空    |
+| `com.cloudflare.cloudflared` daemon                                         | token ファイル欠落で起動失敗。CLI は nix (`pkgs.cloudflared`) で足りる |
+| `net.tunnelblick.tunnelblick.tunnelblickd`、`net.tunnelblick.launcher`、app | VPN プロファイルが空。`openvpn` は nix 管理                            |
 
 ## 検知
 
 `nix run .#launchd-audit` は user domain の非 Apple agent を許容リストと突き合わせ、未知のラベルを `UNKNOWN` として報告し exit 1 する。新しい常駐を足したら、この表と許容リスト (`flake.nix`) の両方を更新する。
 
-動的ラベルは `com.superlogical.rex.server.` / `dev.herdr.server.` に続く空でない suffix だけを許容する。SSH の 4 ラベルは `modules/programs/ssh.nix` の宣言から自動導出する。`net.tunnelblick.launcher` は撤去対象のため許容しない。ラベル判定は `bash tests/launchd-labels.sh` でサービスに触れず検証できる。
+動的ラベルは `com.superlogical.rex.server.` / `dev.herdr.server.` に続く空でない suffix だけを許容する。SSH の 4 ラベルは `modules/programs/ssh.nix` の宣言から自動導出する。`net.tunnelblick.launcher` は撤去済みのため許容しない。ラベル判定は `bash tests/launchd-labels.sh` でサービスに触れず検証できる。
