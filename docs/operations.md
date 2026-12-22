@@ -243,11 +243,11 @@ grep -E 'pam_tid|pam_reattach' /etc/pam.d/sudo_local
 
 mac-studio の sudo は、macbook-air の Secure Enclave にある鍵で署名して通す。ms-a2 には鍵を転送せず、sudo はパスワードで通す (信頼の低い host に署名を要求させないため。`docs/security/threat-model.md` F1)。署名のたびに macbook-air で Touch ID を求める。
 
-| 層                 | 設定                                                                   | module                                                       |
-| ------------------ | ---------------------------------------------------------------------- | ------------------------------------------------------------ |
-| 鍵 (macbook-air)   | Secretive が Secure Enclave に鍵を作り、署名ごとに Touch ID を要求する | `modules/darwin/native-apps.nix` (`dotfiles.secretive`)      |
-| 転送 (macbook-air) | `mac-studio` だけに `ForwardAgent <Secretive socket>` を付ける         | `modules/programs/ssh.nix` (`dotfiles.ssh.sudoAgentForward`) |
-| mac-studio         | `sudo_local` に `pam_rssh`、その後に `pam_tid`                         | `modules/darwin/sudo-agent-auth.nix`                         |
+| 層                 | 設定                                                                   | module                                                           |
+| ------------------ | ---------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| 鍵 (macbook-air)   | Secretive が Secure Enclave に鍵を作り、署名ごとに Touch ID を要求する | `modules/darwin/native-apps.nix` (`dotfiles.secretive`)          |
+| 転送 (macbook-air) | `mac-studio` だけに `ForwardAgent <Secretive socket>` を付ける         | `modules/programs/ssh.nix` (`dotfiles.ssh.sudoAgentForward`)     |
+| mac-studio         | `sudo_local` に `pam_rssh`、その後に `pam_tid`                         | `modules/darwin/sudo-agent-auth.nix`                             |
 | 信頼する公開鍵     | 1 行 1 鍵                                                              | mac-studio の `/etc/ssh/air-studio-sudo.pub` (GitHub に置かない) |
 
 鍵に Secretive を使う理由: macOS の FIDO 系鍵 (`ecdsa-sk`) は外部 authenticator を前提にしており、Secure Enclave で使うには Apple 版 ssh 専用の middleware が要る。このリポジトリは nixpkgs の openssh を使うため、その middleware を使えない。Secretive は agent として動くので ssh の実装に依存せず、鍵ごとに「署名のたびに認証」を強制できる。
