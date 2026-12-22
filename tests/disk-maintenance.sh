@@ -102,7 +102,17 @@ grep -q 'hardlink 化' <<<"$out" && fail "回収目標に到達後も次の段�
 rm "$tmp/bin/df"
 
 # 空き率が目標以上でも tombstone と size 記録は毎回。ladder は回さない
+mkdir -p "$HOME/go/pkg/mod/example" "$HOME/go/src" "$HOME/Library/pnpm/store" "$HOME/.cache/mise"
+touch "$HOME/go/pkg/mod/example/dep"
+chmod a-w "$HOME/go/pkg/mod/example"
+for path in go/src Library/pnpm .config/mise .local/share/mise .local/state/mise; do
+  mkdir -p "$HOME/$path"
+  echo unique >"$HOME/$path/keep"
+  chmod a-w "$HOME/$path/keep"
+done
+mkdir -p "$repo/"$'line\nbreak/.pnpm-store' "$repo/line"
 out=$(TARGET_PCT=0 bash "$script" --dry-run)
+[ -e "$HOME/go/pkg/mod/example/dep" ] || fail "dry-run が Go module を消した"
 grep -Fq "tombstone: $repo/.pnpm-store" <<<"$out" || fail "repo 直下の .pnpm-store を tombstone にしない"
 grep -Fq "tombstone: $HOME/ghq/.pnpm-store" <<<"$out" || fail "ghq 直下の .pnpm-store を tombstone にしない"
 [ -d "$repo/.pnpm-store" ] || fail "dry-run が .pnpm-store を消した"
@@ -117,6 +127,19 @@ grep -q '空き率が目標以上なので何もしない' <<<"$out" || fail "�
 [ "$(tail -n 1 "$GHQ_CLEAN_TEST_LOG")" = "--dry-run" ] || fail "clone inventory をdry-runで呼んでいない"
 [ ! -e "$repo/.pnpm-store" ] || fail "repo 直下の .pnpm-store が残っている"
 [ ! -e "$HOME/ghq/.pnpm-store" ] || fail "ghq 直下の .pnpm-store が残っている"
+[ -d "$repo/line" ] && [ ! -d "$repo/"$'line\nbreak/.pnpm-store' ] || fail "改行を含むパスを誤って分割した"
+for path in go/pkg/mod Library/pnpm/store .cache/mise; do
+  [ ! -e "$HOME/$path" ] || fail "旧キャッシュが残った: $path"
+done
+for path in go/src Library/pnpm .config/mise .local/share/mise .local/state/mise; do
+  [ "$(cat "$HOME/$path/keep")" = unique ] && [ ! -w "$HOME/$path/keep" ] || fail "旧パスのデータまたは権限を変更した: $path"
+  grep -Fq "保留: $HOME/${path%/src} " <<<"$out" || fail "旧パスを報告しない: $path"
+done
+mkdir -p "$tmp/other/mod"
+rmdir "$HOME/go/pkg"
+ln -s "$tmp/other" "$HOME/go/pkg"
+TARGET_PCT=0 bash "$script" >/dev/null
+[ -d "$tmp/other/mod" ] || fail "symlink を経由して Go cache を消した"
 [ -d "$repo/packages/web/.local" ] || fail "packages/*/.local を削除した (repo 側の責務)"
 [ "$(wc -l <"$sizes" | tr -d ' ')" -eq 1 ] || fail "sizes.tsv に 1 行記録されていない"
 awk -F'\t' -v d="$(date +%F)" 'NF != 6 || $1 != d || $5 != "NA" || $6 != "NA" { exit 1 }' "$sizes" || fail "oMLX 未導入時の 2 列が欠測になっていない"
