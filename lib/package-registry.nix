@@ -301,11 +301,6 @@ let
       reason = "Cloudflare Tunnel client";
     })
     (mkEntry {
-      pkg = pkgs.flyctl;
-      purpose = "ops";
-      reason = "Fly.io CLI";
-    })
-    (mkEntry {
       pkg = pkgs.runpodctl;
       purpose = "ops";
       reason = "RunPod GPU pod CLI";

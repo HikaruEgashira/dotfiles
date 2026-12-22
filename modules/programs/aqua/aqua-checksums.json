@@ -96,6 +96,21 @@
       "algorithm": "sha256"
     },
     {
+      "id": "github_release/github.com/superfly/flyctl/v0.5.38/flyctl_0.5.38_Linux_x86_64.tar.gz",
+      "checksum": "14803C114F6FA127B84040E674BB59C59A0B02A6C4B028DE522A6A7530ED3940",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/superfly/flyctl/v0.5.38/flyctl_0.5.38_macOS_arm64.tar.gz",
+      "checksum": "52F08B87E008ABA3F8FC2A7EE5487D0F0B76D21E1BC23CE6B2B7528C2FF9DED0",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/superfly/flyctl/v0.5.38/flyctl_0.5.38_macOS_x86_64.tar.gz",
+      "checksum": "41E097D4ACD9EF24A419D2C4D6F1FB5C7099483D94ED14DEBEFAB5507FD895A4",
+      "algorithm": "sha256"
+    },
+    {
       "id": "github_release/github.com/withgraphite/homebrew-tap/v1.8.6/gt-linux",
       "checksum": "0E2E0F0160EBE258EC160BA011D6321D0346FCBD7F662D87158623AFBC4427A2",
       "algorithm": "sha256"
