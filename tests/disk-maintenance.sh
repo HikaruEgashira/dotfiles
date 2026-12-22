@@ -49,6 +49,15 @@ EOF
 cat >"$tmp/bin/podman" <<'EOF'
 #!/bin/sh
 printf '%s\n' "$*" >>"$DISK_MAINT_TEST_PODMAN_LOG"
+case "$1 $2" in
+  'machine list') printf '%s\n' 'old*|2000-01-01|12GB' 'live|2000-01-01|8GB' 'unknown|never|4GB' ;;
+  'machine inspect')
+    case "$5" in
+      old) echo stopped ;;
+      live) echo running ;;
+      *) exit 1 ;;
+    esac ;;
+esac
 EOF
 cat >"$tmp/bin/uv" <<'EOF'
 #!/bin/sh
@@ -213,6 +222,12 @@ grep -q 'machine rm' "$DISK_MAINT_TEST_PODMAN_LOG" && fail "--podman-machine 無
 [ "$(cat "$tmp/gc.log")" = "--delete-older-than 30d" ] || fail "nix-collect-garbage が保持日数つきで 1 回だけ走っていない"
 grep -qx 'store optimise' "$tmp/nix.log" || fail "nix store optimise が実行されていない"
 grep -q -- '-> caches:' "$tmp/run.log" || fail "段ごとの回収量が出ていない"
+TARGET_PCT=100 bash "$script" --days 1 >"$tmp/short.log" 2>&1 && fail "目標未達で 0 終了した"
+grep -Fq -- '--podman-machine old' "$tmp/short.log" || fail "停止済み VM を候補に表示しない"
+grep -Eq -- '--podman-machine (live|unknown|old\*)' "$tmp/short.log" && fail "VM の候補が不正"
+grep -q '^machine rm' "$DISK_MAINT_TEST_PODMAN_LOG" && fail "--days で VM を削除した"
+TARGET_PCT=100 bash "$script" --podman-machine old >"$tmp/explicit.log" 2>&1 && fail "目標未達で 0 終了した"
+[ "$(grep '^machine rm' "$DISK_MAINT_TEST_PODMAN_LOG")" = 'machine rm --force old' ] || fail "明示した VM だけを削除していない"
 
 # nix が無い環境では nix の段を飛ばす (PATH 依存で store を触らない)
 rm -f "$tmp/gc.log" "$tmp/nix.log"
