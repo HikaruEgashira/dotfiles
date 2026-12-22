@@ -53,13 +53,6 @@ Nix flake + nix-darwin + home-manager で aarch64-darwin の環境を宣言管�
 
 既定は書かない。書くなら WHY のみ、1 行、周辺コードと同じ言語。セクション見出し・バナー・「旧 X」「PR #N」等の時系列メタは書かない。
 
-<!-- agentops:dreaming:start -->
-# Project memory (managed by agentops dreaming — do not edit between markers)
-
-## skills-install-convention ([[skills-install-convention]])
-How to install agent skills on this machine — npx skills CLI, ~/.agents/skills shared dir, symlinks for claude-code and codex
-<!-- agentops:dreaming:end -->
-
 ## macOS のプライバシー保護
 
 事実 (2026-12-20、#503 の tccd 記録): SSH (Tailscale SSH を含む) 越しに他 app の container (`~/Library/Containers/<他 app>`) や TCC で保護された場所を読むと、相手端末の画面に要求元が分かりにくい許可ダイアログが出て、許可が誤った binary に記録されることがある。誤許可は `tccutil reset SystemPolicyAppData` で撤回した。
