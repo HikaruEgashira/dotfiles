@@ -62,16 +62,19 @@
 
       # ユーザー層は root 権限なしで activate する。linux でも eval して platform mismatch を捕まえる
       mkHome =
-        system:
+        system: gitSigningHost:
         home-manager.lib.homeManagerConfiguration {
           pkgs = pkgsFor system;
-          extraSpecialArgs.dotfilesPath = self;
+          extraSpecialArgs = {
+            dotfilesPath = self;
+            inherit gitSigningHost;
+          };
           modules = [
             ./home.nix
           ];
         };
 
-      mkStudioHome = (mkHome "aarch64-darwin").extendModules {
+      mkStudioHome = (mkHome "aarch64-darwin" "mac-studio").extendModules {
         modules = [
           ./modules/programs/omlx
           {
@@ -116,7 +119,10 @@
             home-manager = {
               useGlobalPkgs = true;
               useUserPackages = true;
-              extraSpecialArgs.dotfilesPath = self;
+              extraSpecialArgs = {
+                dotfilesPath = self;
+                gitSigningHost = "ms-a2";
+              };
               users.hikae = {
                 imports = [
                   ./home.nix
@@ -157,7 +163,7 @@
         ];
       };
 
-      xdgConfigFor = system: (mkHome system).config.xdg;
+      xdgConfigFor = system: (mkHome system "macbook-air").config.xdg;
 
       treefmtFor =
         system:
@@ -686,7 +692,7 @@
         let
           pkgs = pkgsFor system;
         in
-        builtins.seq (mkHome system).activationPackage.drvPath (
+        builtins.seq (mkHome system "macbook-air").activationPackage.drvPath (
           pkgs.runCommand "home-eval" { } "touch $out"
         );
       noHomebrewCheckFor =
@@ -713,7 +719,7 @@
       packages.x86_64-linux.ms-a2-installer-iso = msA2Installer.config.system.build.isoImage;
       darwinConfigurations.mac-studio = mkDarwinHost "aarch64-darwin" ./hosts/mac-studio/default.nix;
       homeConfigurations = {
-        hikae = (mkHome "aarch64-darwin").extendModules {
+        hikae = (mkHome "aarch64-darwin" "macbook-air").extendModules {
           modules = [
             {
               dotfiles = {
@@ -739,7 +745,7 @@
           ];
         };
         "hikae@mac-studio" = mkStudioHome;
-        "hikae@wsl" = (mkHome "x86_64-linux").extendModules {
+        "hikae@wsl" = (mkHome "x86_64-linux" "wsl").extendModules {
           modules = [ ./hosts/wsl/home.nix ];
         };
       };
@@ -771,7 +777,7 @@
           skills-audit = skillsAuditCheckFor "aarch64-linux";
           telemetry-scan = telemetryScanCheckFor "aarch64-linux";
           aqua-policy = aquaPolicyCheckFor "aarch64-linux";
-          build = (mkHome "aarch64-linux").activationPackage;
+          build = (mkHome "aarch64-linux" "ms-a2").activationPackage;
           formatting = (treefmtFor "aarch64-linux").config.build.check self;
           mel = melFor "aarch64-linux";
           brew-free = noHomebrewCheckFor "aarch64-linux";
@@ -878,7 +884,7 @@
           skills-audit = skillsAuditCheckFor "x86_64-linux";
           telemetry-scan = telemetryScanCheckFor "x86_64-linux";
           aqua-policy = aquaPolicyCheckFor "x86_64-linux";
-          build = (mkHome "x86_64-linux").activationPackage;
+          build = (mkHome "x86_64-linux" "ms-a2").activationPackage;
           formatting = (treefmtFor "x86_64-linux").config.build.check self;
           mel = melFor "x86_64-linux";
           brew-free = noHomebrewCheckFor "x86_64-linux";
