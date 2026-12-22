@@ -1,6 +1,6 @@
-# 来歴の署名鍵の運用
+# Git と来歴の署名鍵の運用
 
-端末ごとの署名鍵の作り方と運用方針を記録する。鍵を差し替える具体的な手順 (GitHub への登録、`git.nix` の更新、検証) は [operations.md](../operations.md) の「署名鍵の再生成」に従う。この文書は、端末の種類ごとに鍵をどう作るか、およびその理由を扱う。
+[Git 署名鍵の交換](../operations.md#34-ssh-鍵の役割分担とローテーション) は端末別の `signingKeys` と GitHub の Signing Key を更新する。[来歴の署名鍵](../operations.md#反映前の来歴検証) は Air の Secretive と `.github/provenance/allowed_signers` を使う。Studio の [sudo 用公開鍵](../operations.md#311-リモート-sudo-を手元-mac-の-touch-id-で通す) は Studio 内だけに保存する。
 
 ## 共通方針
 
@@ -25,7 +25,7 @@ git commit の署名鍵は [operations.md](../operations.md) の「署名鍵の�
 
 ## Linux 端末 (TPM)
 
-Linux 端末の鍵は、TPM に紐づく方式を既定とする。
+TPM を使える端末では TPM に紐づく方式を優先する。ms-a2 の runner のホスト証明書と Git 署名は別の用途である。現在の `modules/programs/ssh.nix` は ms-a2 と WSL の Git 署名用に `~/.ssh/id_ed25519_sign` を systemd の `ssh-sign-agent` に読み込む。TPM 鍵を自動で選ぶ設定はない。
 
 ### 選定理由
 
