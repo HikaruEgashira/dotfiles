@@ -31,3 +31,5 @@ packages:
     registry: local
   - name: SakanaAI/sakana-code@0.2.1
     registry: local
+  - name: superfly/flyctl@v0.5.38
+    registry: local
