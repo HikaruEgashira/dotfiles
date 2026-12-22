@@ -11,7 +11,7 @@
 #   5   trash  : 7 日以上放置されたゴミ箱
 #   6   podman : 未使用 image/container、CACHE_AGE_DAYS 起動していない停止済み VM、--podman-machine で指定した VM
 # 空き率に関係なく毎回やること:
-#   tombstone  : 退役した tool の state と sandbox fallback の .pnpm-store。宣言に無いので存在自体が drift
+#   tombstone  : 旧パスの再取得可能なキャッシュを消し、残りは報告する
 #   sizes      : アプリデータの大きさを週次で記録し、前回比の増加を出す
 # ladder の外 (手動、SSO セッションが要る):
 #   --archive PATH : S3 (GLACIER_IR) へ退避し、size / sha256 を照合してからローカルを消す
@@ -106,16 +106,6 @@ WATCHED=(
   "$HOME/.omlx/cache"
 )
 
-# 存在してはいけない path。退役済みで、再出現は env 漏れ (GOPATH 無しの process) か sandbox の fallback
-TOMBSTONES=(
-  "$HOME/go"                # GOPATH は ~/.local/share/go へ移設済み (xdg-entries)
-  "$HOME/Library/pnpm"      # pnpm store は XDG_DATA_HOME 配下。XDG 以前の store
-  "$HOME/.local/share/mise" # mise は nix へ置換済み (registry に無い)
-  "$HOME/.config/mise"      # 同上
-  "$HOME/.local/state/mise" # 同上
-  "$HOME/.cache/mise"       # 同上
-)
-
 days_ago() { # N -> YYYY-MM-DD
   if date --version >/dev/null 2>&1; then
     date -d "$1 days ago" +%F
@@ -127,7 +117,7 @@ days_ago() { # N -> YYYY-MM-DD
 # sandbox が ~/.local/share/pnpm に書けなかったとき pnpm が黙って上位 dir へ落とす store。再 fetch できる
 pnpm_fallback_stores() {
   [ -d "$HOME/ghq" ] || return 0
-  find "$HOME/ghq" -maxdepth 5 -type d -name .pnpm-store -prune 2>/dev/null
+  find "$HOME/ghq" -maxdepth 5 -type d -name .pnpm-store -prune -print0 2>/dev/null
 }
 
 measure_disk() {
@@ -144,15 +134,35 @@ run() {
   "$@"
 }
 
+remove_legacy_cache() {
+  local path=$1 parent=$1
+  [ -d "$path" ] || return 0
+  while [ "$parent" != "$HOME" ]; do
+    if [ -L "$parent" ]; then
+      echo "==> 保留: $path (symlink: $parent)"
+      return 0
+    fi
+    parent=${parent%/*}
+  done
+  echo "==> tombstone: $path"
+  # Go の読み取り専用ディレクトリだけ書き込み可能にし、リンク先や共有ファイルの権限は変えない。
+  if [ "$path" = "$HOME/go/pkg/mod" ]; then
+    run find "$path" -type d -exec chmod u+w {} +
+  fi
+  run rm -rf "$path"
+}
+
 step_tombstones() {
-  local path paths=("${TOMBSTONES[@]}")
-  while read -r path; do paths+=("$path"); done < <(pnpm_fallback_stores)
-  for path in "${paths[@]}"; do
-    [ -e "$path" ] || continue
-    echo "==> tombstone: $path ($(du -sh "$path" 2>/dev/null | cut -f1))"
-    # go の module cache は書込不可で rm が止まる
-    run chmod -R u+w "$path"
-    run rm -rf "$path"
+  local path
+  remove_legacy_cache "$HOME/go/pkg/mod"
+  remove_legacy_cache "$HOME/Library/pnpm/store"
+  remove_legacy_cache "$HOME/.cache/mise"
+  while IFS= read -r -d '' path; do
+    remove_legacy_cache "$path"
+  done < <(pnpm_fallback_stores)
+  for path in "$HOME/go" "$HOME/Library/pnpm" "$HOME/.local/share/mise" "$HOME/.config/mise" "$HOME/.local/state/mise" "$HOME/.cache/mise"; do
+    [ -e "$path" ] || [ -L "$path" ] || continue
+    echo "==> 保留: $path (旧パスを確認)"
   done
 }
 
