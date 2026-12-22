@@ -2,7 +2,14 @@
 
 ## 決定
 
-claude / codex の sandbox には `~/.aws/config` だけを読ませ、`~/.aws/sso` `~/.aws/cli` `~/.aws/credentials` `~/.aws/login` は read / write とも deny する。sandbox で使う profile は `credential_process = ~/.local/bin/aws-cred-client <source-profile>` とし、client は `~/.cache/aws-cred/agent.sock` の常駐 broker (`dev.egahika.aws-cred-agent`, `modules/programs/aws/broker.py`) に profile 名を 1 行送る。read 系の broker は allowlist (`sso-readonly` / `sisaku-security-readonly-sso` / `gh-intel-management-readonly-sso`)、特権の broker は別 socket で (`sso-admin`・`gh-intel-management-admin-sso` と `*-chain` 3 つ) 内だけ host の `aws configure export-credentials --format process` を実行し、出力をそのまま返す。role chain (`iac-aws-apply`, `artex-microvm`, `seccamp-lab-apply`) も host 側の `*-chain` profile が `sso-admin` を source に assume し、sandbox には結果の STS credential だけが渡る。
+Claude / Codex の sandbox からは `~/.aws/config` を参照できる。`~/.aws/sso`、`~/.aws/cli`、`~/.aws/credentials`、`~/.aws/login` への読み書きは拒否する。`modules/programs/aws.nix` の `agents` が broker ごとの接続先と許可する source profile を定義する。
+
+| 用途 | client                  | socket                               | 許可する source profile                                                                                               |
+| ---- | ----------------------- | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
+| 参照 | `aws-cred-client`       | `~/.cache/aws-cred/agent.sock`       | `sso-readonly`、`sisaku-security-readonly-sso`、`gh-intel-management-readonly-sso`                                    |
+| 管理 | `aws-cred-admin-client` | `~/.cache/aws-cred-admin/agent.sock` | `sso-admin`、`gh-intel-management-admin-sso`、`iac-aws-apply-chain`、`artex-microvm-chain`、`seccamp-lab-apply-chain` |
+
+`credential_process` が用途に対応する client を呼び出す。各 broker は許可した profile だけを host 側で `aws configure export-credentials --format process` に渡し、短寿命の credential を返す。role chain の解決は管理用 broker が担う。
 
 ## 根拠
 
@@ -15,8 +22,8 @@ claude / codex の sandbox には `~/.aws/config` だけを読ませ、`~/.aws/s
 
 ## 信頼境界
 
-- socket は同一 uid の任意プロセスが接続できる。ghtkn socket と同じ前提で、sandbox 内 malware の被害は「短寿命 credential の取得」に限定され、SSO token の持ち出しはできない。
-- `sso-admin` (AdministratorAccess) を allowlist に残しているため、sandbox から取れる最大権限は従来と変わらない。絞る場合は allowlist から外し、apply を sandbox 外へ移す。
+- sandbox の socket 許可リストに含まれる AWS の接続先は参照用だけ。管理用 socket の親ディレクトリはアクセス制限の対象で、管理用 profile を指定しても sandbox 内からは取得できない。
+- sandbox 外では同一 uid のプロセスが両方の socket に接続できる。各 broker が受け付ける profile はそれぞれの許可リストに限られる。
 - broker が実行する profile の `source_profile` は host 専用 (`sso-admin` / `seccamp-lab-org`) のみで、broker client を source にして socket を再帰させない。`tests/aws-cred-broker.sh` がこれと `export-credentials` wrapper の再登場を弾く。
 
 ## 運用

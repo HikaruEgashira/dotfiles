@@ -12,11 +12,11 @@ let
 
   # npm extension は settings.json でバージョン固定しないと起動時に更新通知が出る。
   # pi の更新チェックは npm の min-release-age (~/.npmrc) を見ないため、冷却期間中の版があると
-  # 「Package Updates Available」が消えない。固定して通知対象から外し、固定先をこのジョブが進める。
+  # 「Package Updates Available」が消えない。固定して通知対象から外し、定期ジョブで指定版を再適用する。
   # git extension (ponytail) は sha 固定で upstream の main HEAD を追させない。設定した ref への
   # reset を `pi update --extensions` が行うので、更新は sha を差し替える手動操作だけになる:
   #   git ls-remote https://github.com/DietrichGebert/ponytail HEAD
-  # 版の更新はここを書き換える手動操作だけにし、activation で floating install しない
+  # activation で floating install しない
   # pin の正本は CI が lockfile と npm audit signatures で検証する pi-npm/package.json
   pinnedNpmExtensions = (lib.importJSON ./pi-npm/package.json).dependencies;
   npmPkgs = lib.attrNames pinnedNpmExtensions;

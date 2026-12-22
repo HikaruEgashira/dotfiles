@@ -2,12 +2,12 @@
 
 ## 決定
 
-マシン層 (`/etc`, `defaults`, sudo/PAM, ALF, launchd, signed pkg) は nix-darwin が宣言管理する。Nix daemon と `/etc/nix/nix.conf` も nix-darwin の所有とし、Determinate Nix は使わない。ユーザー層は home-manager のまま `home-manager.users.hikae` として同じ flake から評価する。
+マシン層 (`/etc`, `defaults`, sudo/PAM, ALF, launchd, signed pkg) は nix-darwin が宣言管理する。Nix daemon と `/etc/nix/nix.conf` も nix-darwin の所有とし、Determinate Nix は使わない。ユーザー層は同じ flake の `homeConfigurations` から独立して評価し、Home Manager で適用する。MacBook Air は `hikae`、Mac Studio は `hikae@mac-studio` を使う。
 
 ## 構成
 
-- 入口は `hosts/macbook-air/default.nix`、実装は `modules/darwin/*`。2 台目はホスト module を足して `darwinConfigurations` に追加する。
-- 適用は `nix run .#switch` (ユーザー層を activate し、OS 層に差分があるときだけ `sudo darwin-rebuild switch`)。TTY が無くても `sudo -n` が通れば OS 層まで進む。`sudo -n` が通らず `SUDO_ASKPASS` / `SWITCH_SUDO_STDIN=1` も無い実行では、OS 層を pending として報告するだけなので、どれかの認証を用意して再実行する。root が要るため 09:00 の `dotfiles-sync` は build 検証と `pending` 記録までに留める。
+- マシン層の入口は `hosts/macbook-air/default.nix` と `hosts/mac-studio/default.nix`。各ホストの module を `mkDarwinHost` に渡し、`darwinConfigurations` に登録する。
+- 適用は `nix run .#switch` (ユーザー層を activate し、OS 層に差分があるときだけ `sudo darwin-rebuild switch`)。TTY が無くても `sudo -n` が通れば OS 層まで進む。`sudo -n` が通らず `SUDO_ASKPASS` / `SWITCH_SUDO_STDIN=1` も無い実行では、OS 層を pending として報告するだけなので、どれかの認証を用意して再実行する。毎日 09:00 の `dotfiles-sync` は GitHub の main のコミットを固定し、ユーザー層を自動適用する。OS 層は build と `pending` の記録までを行う。
 - system extension を含む app は `modules/darwin/native-apps.nix` が上流 pkg の hash・installer 署名・app 署名を検証する。
 - firewall は `networking.applicationFirewall` で設定し、activation 末尾で `socketfilterfw` の実効値を読み戻して失敗させる。
 
@@ -21,7 +21,7 @@
 
 - 暗号化された `/nix` は `org.nixos.darwin-store` が System Keychain の既存鍵で解除・マウントする。`fstab` だけでは解除できない。plist は起動前に読める実ファイルとして nix-darwin activation が配置する (`docs/operations.md` §4.7)。
 - `nix.enable = true` のため `nix-darwin` は `/usr/local/bin/determinate-nixd` が存在すると activation を拒否する。Determinate 由来の痕跡は残さない。
-- 世代のロールバックは `sudo darwin-rebuild --rollback`。home-manager 単体の generation は nix-darwin 経由で間接的にしか使わない。
+- `sudo darwin-rebuild --rollback` は OS 層を戻す。ユーザー層には独立した Home Manager の世代がある。
 
 ## 代替
 
