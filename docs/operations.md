@@ -727,7 +727,7 @@ journalctl --user -u ssh-sign-agent -n 20                      # ログ
 
 ghtkn-agent は locked で起動し、passphrase を永続化しない。`users.users.hikae.linger = true` で session 終了時の停止は防げるが、WSL VM 自体が idle で停止すると次の boot で agent が locked に戻り、`ghauth` を実行するまで Windows / WSL 両方の git push と `gh` が失敗する。
 
-`.wslconfig` の `vmIdleTimeout` や keep-alive で VM を止めない手もあるが、割り当てメモリ (40GB) を常時確保し続けるため採用しない。運用は「VM 起動後に `ghauth` を実行する」に固定する。
+`.wslconfig` の `vmIdleTimeout` や keep-alive で VM を止めない手もあるが、割り当てメモリ (40GB) を常時確保し続けるため採用しない。所有者は自動で解除する仕組みを選んだが (2026-11-21)、まだ実装していない (#525)。それまでは VM の起動後に `ghauth` を実行する。
 
 ```bash
 systemctl --user status ghtkn-agent   # VM 再起動後の agent 状態
