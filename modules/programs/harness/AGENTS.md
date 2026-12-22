@@ -43,7 +43,7 @@ agent が自分で作った規則は、メモリ・コード・skill・prompt �
 
 独立したタスクが 2 つ以上になったら、中央 (このセッション) は実装しない。タスクごとに subagent / subsession へ委任し、中央はアラインメント監査とボトルネック解消に徹する。
 
-- 分割: タスクごとに 1 担当。書き込み先 (repo / branch / worktree) が重なる担当は同時に走らせない。依存のある担当は前段の merge 後に起動する
+- 分割: タスクごとに 1 担当。書き込み先 (repo / branch / worktree) が重なる担当は同時に走らせない
 - 委任の brief: 目的、完了条件 (DoD まで: merge・deploy・本番確認)、触ってよい範囲、既に分かっていること、最後に返す形式 (PR URL・head SHA・CI 状態・未確認点)。担当には最後まで自分で運ばせる
 - 長く走る・別 checkout が要る・別 provider の担当は `delegate_task` (worktree isolation)、短い調査は native subagent を使う
 - アラインメント監査: 担当の報告が届いたら、依頼の目的・brief・実際の差分/CI/本番の三点を突き合わせる。ずれ (範囲外の変更、未検証の主張、DoD 未達) は差し戻すか中央で小さく直す
@@ -55,7 +55,7 @@ agent が自分で作った規則は、メモリ・コード・skill・prompt �
 
 hikaevi は常時稼働のリモート担当 (Issue → Triage → Repo Assist → 本番検証、PR の Review Worker) であり、コード `gh-intel/hikaevi` を 2 デプロイで動かす。gh-intel は App `hikaevi-ghi` (controller `gh-intel/hikaevi`)、HikaruEgashira・plenoai は App `hikaevi` (controller `HikaruEgashira/hikaevi-personal`、`gh-intel/hikaevi` と毎日双方向に同期) が担当する。中央はこれを担当の 1 つとして扱い、作業を奪い合わない。
 
-- 着手前に対象 Issue/PR を確認する。hikaevi の内部状態 (queued / tracking など) は GitHub ラベルではなく状態ストアにある (gh-intel/hikaevi docs/labels.md)。`evi.gh-intel.com` の台帳で段階が queued / doing / verifying のもの、または hikaevi-ghi[bot] / hikaevi[bot] の PR が開いているものは hikaevi が処理中で、同時に直すと競合する
+- 着手前に対象 Issue/PR を確認する。hikaevi の内部状態 (queued / tracking など) は GitHub ラベルではなく状態ストアにある (gh-intel/hikaevi docs/labels.md)。対象 owner の台帳 (下記) で段階が queued / doing / verifying のもの、または hikaevi-ghi[bot] / hikaevi[bot] の PR が開いているものは hikaevi が処理中で、同時に直すと競合する
 - `factory:paused` は人が付ける停止の合図で、付いている間 hikaevi はその Issue を進めない。ローカルで引き取るときの二重の修正を防げる。`done:<sha>` か `done:pr-<N>` を付けた Issue は hikaevi の検証経路で close される
 - 急がない作業・範囲外の技術負債・長い修正の後追いは、対象 repo に自己完結した Issue として起票し hikaevi に任せる (Triage は repo の AGENTS.md / CLAUDE.md を読む)。hikaevi 自体の Issue は、HikaruEgashira・plenoai だけに関わるものを `HikaruEgashira/hikaevi-personal` に、それ以外を `gh-intel/hikaevi` に起票する
 - hikaevi の PR は、Issue/PR コメントでの差し戻しでも、引き取って直すのでも進められる。修復が動いている間に同じ branch へ push すると競合する
