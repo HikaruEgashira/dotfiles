@@ -1,4 +1,4 @@
-# Architecture, threat model, mitigations: iac-aws ADR-0010 と docs/solutions/secrets/aws-credential-broker.md。
+# Architecture, threat model, mitigations: docs/solutions/secrets/aws-credential-broker.md。
 # sandbox から見える profile は credential_process で read 系 broker (unix socket) に委譲し、
 # 特権 profile は sandbox が接続できない別 socket の broker だけが返す。
 # SSO token store (~/.aws/sso, ~/.aws/cli) は host 専用の source profile だけが読む。
@@ -180,7 +180,7 @@ in
         region = ap-northeast-1
         credential_process = ${adminClient} gh-intel-management-admin-sso
 
-        # terraform apply 等の特権操作 (iac-aws ADR-0010 L2)。AWS_PROFILE=hikae-admin-sso で切替。
+        # terraform apply 等の特権操作。AWS_PROFILE=hikae-admin-sso で切替。
         [profile hikae-admin-sso]
         region = ap-northeast-1
         credential_process = ${adminClient} sso-admin

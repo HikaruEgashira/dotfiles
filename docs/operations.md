@@ -115,7 +115,7 @@ ssh ms-a2 'nixos-version --configuration-revision; systemctl --user status gypxy
 
 1. `hosts/<HOST>/default.nix` を新規作成し、`modules/darwin/*` を import する。host 固有の override (proxy / 別 identity / screenlock) もここに書く。
 2. `flake.nix` に `darwinConfigurations.<HOST> = mkDarwinHost "aarch64-darwin" ./hosts/<HOST>/default.nix;` を追加する。`system.primaryUser` は host 側で指定し、ユーザー層は `homeConfigurations` に定義する。
-3. 新 host で `nix run nix-darwin/master -- switch --flake github:HikaruEgashira/dotfiles#<HOST>`。
+3. `flake.nix` の `switchAppFor` で新 host の `LocalHostName` に対応する `host` と `homeHost` を指定する。merge 後、§6 の手順で両方の層を適用する。
 
 linux host は nix-darwin を使わず、`hosts/<HOST>/home.nix` を `(mkHome "<system>").extendModules` で重ねた `homeConfigurations."hikae@<HOST>"` として足す (例: `hosts/wsl/`、手順は §6.1)。署名鍵は端末ごとに発行し、`git.nix` の `allowedSigners` と host の `programs.git.signing.key` に公開鍵を足す (§3.4)。
 
@@ -330,24 +330,31 @@ host の `SSH_AUTH_SOCK` は認証 agent を指す。git は `gpg.ssh.program` �
    gh api -X POST /user/ssh_signing_keys -f title="$(hostname -s)-sign" -f key="$(cat ~/.ssh/id_ed25519_sign.pub)"
    ```
 
-3. `signingPubKey` を新公開鍵に書き換えて merge し、Home Manager を適用して署名 agent に再ロードする:
+3. 交換する端末の公開鍵を更新して merge する。Mac は `modules/programs/git.nix` の `signingPubKey`、WSL は同ファイルの `wslSigningPubKey` (検証用) と `hosts/wsl/home.nix` の `programs.git.signing.key` (署名用、`key::` を残す) を同じ新公開鍵にする。更新した main から該当端末で Home Manager を適用し、署名 agent に再ロードする。
+
+   Mac:
 
    ```bash
    nix run .#homeConfigurations.hikae.activationPackage  # Mac Studio は '.#homeConfigurations."hikae@mac-studio".activationPackage'
    launchctl kickstart -k gui/$(id -u)/dev.egahika.ssh-sign-agent
    launchctl kickstart -k gui/$(id -u)/dev.egahika.ssh-sign-add
-   # linux (WSL): home-manager switch --flake .#hikae@wsl && systemctl --user restart ssh-sign-agent
+   ```
+
+   WSL:
+
+   ```bash
+   home-manager switch --flake .#hikae@wsl && systemctl --user restart ssh-sign-agent
    ```
 
 4. 検証:
 
    ```bash
-   SSH_AUTH_SOCK=~/.local/state/ssh-sign-agent.sock ssh-add -l   # sign@hikae のみ
+   SSH_AUTH_SOCK=~/.local/state/ssh-sign-agent.sock ssh-add -l   # 署名鍵のみ
    SSH_AUTH_SOCK=~/.local/state/ssh-agent.sock ssh-add -l        # id_ed25519 のみ
-   git commit --allow-empty -m "signing key check" && git log -1 --show-signature && git reset --hard HEAD~1
+   check=$(git commit-tree -S 'HEAD^{tree}' -p HEAD -m "signing key check") && git verify-commit "$check"
    ```
 
-5. 漏洩時は旧鍵を GitHub から消す (`gh api /user/ssh_signing_keys` で id を引いて `-X DELETE`)。消すと旧鍵で署名した commit は GitHub 上で unverified に戻る。
+5. 漏洩時は旧鍵を GitHub から消す (`gh api /user/ssh_signing_keys` で id を引いて `-X DELETE`)。[GitHub の検証済み記録](https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification#persistent-commit-signature-verification) は鍵の削除後も残る。
 
 #### 認証鍵の再生成
 
@@ -558,24 +565,13 @@ plist は `/nix` のマウント前に読める実ファイルとして nix-darw
 
 ### 4.8 gh extension が起動しない
 
-`gh extension list` に出るのに実行が `no such file or directory` で失敗する場合、`~/.local/share/gh/extensions/gh-<name>` が消えた clone を指す dangling symlink か、directory はあるのに実行ファイル `gh-<name>` が無い状態になっている。`nix run ~/dotfiles#audit` は ledger の後に全 extension を検証し、`DANGLING` (symlink 先が無い) / `BROKEN` (実行ファイルが無い、または実行不可) を報告して終了コード 1 で止まる。
+`nix run ~/dotfiles#audit` が報告した `${XDG_DATA_HOME:-$HOME/.local/share}/gh/extensions/gh-<name>` を確認する。`gh extension install` は既存の entry を置き換えない。
 
-`gh extension install` は既存 entry があると修復せず拒否するため、どちらの復旧も dangling entry を先に消す。
+- `DANGLING`: `readlink` で確認した先に clone を戻す。場所が変わった場合は切れたリンクだけを `unlink` し、移動先の clone で `gh extension install .` を実行する。
+- `BROKEN` (実行権限だけが不足): 配布元と内容を確認し、entry 内の実行ファイル `gh-<name>` に `chmod u+x` で権限を戻す。
+- `BROKEN` (実行ファイル欠落など): ローカル開発用リンクなら clone 内で再ビルドする。配布版なら entry を extensions の外の空のディレクトリへ `mv` で退避し、`gh extension install <owner>/gh-<name>` で再導入する。
 
-```bash
-nix run ~/dotfiles#audit
-rm ~/.local/share/gh/extensions/gh-<name>
-gh extension install <owner>/gh-<name>            # 配布版に戻す
-```
-
-ローカル開発中の extension (symlink 型) は clone を戻してから symlink を張り直す。ローカル install は clone 内で `.` を指定した時だけ symlink を作る。
-
-```bash
-rm ~/.local/share/gh/extensions/gh-<name>
-ghq get <owner>/gh-<name>
-(cd ~/ghq/github.com/<owner>/gh-<name> && gh extension install .)
-nix run ~/dotfiles#audit
-```
+復旧後に `nix run ~/dotfiles#audit` を再実行する。
 
 symlink 型の clone は `ghq-clean.py` が `gh extension target` として保護する (7.3)。
 
@@ -683,38 +679,45 @@ gh pr merge --auto --squash
 # 1) upstream Nix を入れる (daemon と /nix volume は installer が作る)
 curl -fsSL https://nixos.org/nix/install | sh -s -- --daemon
 
-# 2) リポを clone して nix-darwin を適用する
-gh repo clone HikaruEgashira/dotfiles ~/dotfiles
-nix run nix-darwin/master -- switch --flake ~/dotfiles#hikae
-
-# 3) switch が Aqua link と native app bootstrap まで適用する
+# 2) リポを取得する
+git clone https://github.com/HikaruEgashira/dotfiles ~/dotfiles
+cd ~/dotfiles
 ```
+
+署名用の Air を新規に用意するときは、先に `modules/darwin/native-apps/install-system-apps.sh` の配布元・ハッシュ・署名を照合して Secretive を導入し、来歴鍵を登録する。[反映前の来歴検証](#反映前の来歴検証) に従い、本人が配布を承認した main を `nix --extra-experimental-features "nix-command flakes" run .#switch` で適用する。Home Manager が Aqua のリンクを作り、nix-darwin が native app を導入する。
 
 ### 6.1 NixOS-WSL (Windows PC)
 
-WSL は Home Manager 単体 (`homeConfigurations."hikae@wsl"`) で適用する。host 差分は `hosts/wsl/` に閉じ、同一 PC の Windows 側 git 設定も同じ activation が生成する (`hosts/wsl/windows.nix`)。
+[NixOS-WSL](https://github.com/nix-community/NixOS-WSL) を導入し、初回は `nixos` でシステム層を適用する。`hosts/wsl/default.nix` が既定ユーザー `hikae`、linger、パスワード無し sudo、`nix-ld`、flakes と `trusted-users` を設定する。
 
 ```bash
-# 1) Windows: NixOS-WSL を導入し既定 distro にする (https://github.com/nix-community/NixOS-WSL)
-# 2) WSL: リポを取得して適用する (ghtkn が動く前なので一度だけ HTTPS 匿名 clone)
-git clone https://github.com/HikaruEgashira/dotfiles ~/dotfiles
-nix run home-manager/master -- switch --flake ~/dotfiles#hikae@wsl
-# 3) 端末専用の鍵を作り、署名鍵だけ GitHub に Signing Key として登録する (§3.4)
+nix-shell -p git --run 'git clone https://github.com/HikaruEgashira/dotfiles ~/dotfiles'
+nixos-version
+grep system.stateVersion ~/dotfiles/hosts/wsl/default.nix
+```
+
+初回の `system.stateVersion` は導入した tarball の NixOS release に合わせてから switch する。既存 host では release notes の移行手順を確認した後だけ上げる。
+
+```bash
+sudo sh -ec '
+  nixos-rebuild switch --flake "$1#wsl"
+  mv -T --update=none-fail "$1" /home/hikae/dotfiles
+  chown -R hikae /home/hikae/dotfiles
+' sh "$HOME/dotfiles"
+```
+
+Windows 側で `wsl.exe --terminate NixOS`、`wsl.exe -d NixOS` の順に実行する。`hikae` で入り直し、端末専用の鍵を作ってから Home Manager を適用する。Windows 側の git 設定もこの activation が生成する (`hosts/wsl/windows.nix`)。
+
+```bash
+test "$(id -un)" = hikae && test -d ~/dotfiles/.git || exit 1
+install -d -m 700 ~/.ssh
 ssh-keygen -t ed25519 -N "" -C "hikae@wsl-sign" -f ~/.ssh/id_ed25519_sign
 ssh-keygen -t ed25519 -N "" -C "hikae@wsl" -f ~/.ssh/id_ed25519
-systemctl --user restart ssh-agent ssh-sign-agent
-# 4) ghtkn を unlock して device flow を通す
+cd ~/dotfiles && nix run '.#homeConfigurations."hikae@wsl".activationPackage'
 ghauth
 ```
 
-システム層は `nixosConfigurations.wsl` (`hosts/wsl/default.nix`) が持つ。`wsl.defaultUser = "hikae"`、linger、パスワード無し sudo、`nix-ld`、flakes と `trusted-users` を宣言する。初回の NixOS-WSL は既定ユーザーが `nixos` なので、clone 後に一度だけシステム層を適用してから入り直す。
-
-```bash
-sudo nixos-rebuild switch --flake ~/dotfiles#wsl
-wsl.exe --terminate NixOS   # Windows 側で distro を再起動し、hikae として入り直す
-```
-
-`system.stateVersion` は導入した NixOS-WSL tarball の NixOS release に合わせる。適用前に `nixos-version` と `hosts/wsl/default.nix` の値を比べ、違えば `hosts/wsl/default.nix` を直してから switch する。既存 host で値を上げるのは release notes の移行手順を確認した後だけにする。
+§3.4 に従い、署名鍵だけを GitHub に Signing Key として登録し、WSL の署名・検証用公開鍵を更新して検証する。
 
 `nixos-wsl` input の lock entry は `nix flake update nixos-wsl` で作り、PR に含める。Nix が無い環境で input を足したときは、`flake-update` workflow を `lock_input=nixos-wsl` (結果を残す Issue があれば `issue_number`) で dispatch すると、bot が flake.lock を更新する PR を作る。CI は eval 前に `nix flake lock` を走らせるため、lock 前の PR でも formatter check の source が eval 中に変わらない。
 
@@ -846,13 +849,13 @@ gh extension の symlink が dangling になった時の復旧は 4.8。
 
 CI には署名鍵を置かない。署名は macbook-air の Secretive (Secure Enclave) にある専用鍵で行う。mac-studio と ms-a2 には Secretive が無く、鍵を置かない。push 用の鍵と sudo 用の鍵は使わない。
 
-| 項目     | 内容                                                                                                                                                                                                                  |
-| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 鍵       | Secretive の `dotfiles-provenance`。ECDSA P-256、Secure Enclave の外に出せない。Require Authentication を有効にし、署名ごとに Touch ID を求める                                                                       |
-| 権限     | `origin/main` の `.github/provenance/allowed_signers` に principal `owner`、namespace `hikaevi-provenance` だけで登録する。git の commit 署名や SSH ログインには使えない                                              |
-| 影響     | この鍵で署名した来歴があれば、その commit を `nix run .#switch` で適用できる。対象は main を読む全 host (mac-studio、macbook-air、ms-a2)。署名は commit の tree と build 入力に結び付き、別の commit には流用できない |
-| 残る危険 | Air が侵害されると、Touch ID を通した 1 回の署名で任意の commit を承認できる。Touch ID の画面に署名対象は出ない。switch 前に、署名する commit が `origin/main` と一致することを確かめる                               |
-| 撤回     | allowed_signers から該当行を消す PR を main に入れ、Secretive で鍵を削除する。各 host は `git fetch` 後の switch から旧来歴を拒否する。fetch していない host は古い `origin/main` を信頼し続ける                      |
+| 項目     | 内容                                                                                                                                                                                            |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 鍵       | Secretive の `dotfiles-provenance`。ECDSA P-256、Secure Enclave の外に出せない。Require Authentication を有効にし、署名ごとに Touch ID を求める                                                 |
+| 権限     | `origin/main` の `.github/provenance/allowed_signers` に principal `owner`、namespace `hikaevi-provenance` だけで登録する。git の commit 署名や SSH ログインには使えない                        |
+| 影響     | この鍵で署名した来歴があれば、その commit を `nix run .#switch` で適用できる。対象は macbook-air と mac-studio。署名は tree と build 入力に結び付く                                             |
+| 残る危険 | Air が侵害されると、Touch ID を通した 1 回の署名で任意の commit を承認できる。Touch ID の画面に署名対象は出ない。switch 前に、署名する commit が `origin/main` と一致することを確かめる         |
+| 撤回     | allowed_signers から該当行を消す PR を main に入れ、Secretive で鍵を削除する。両 Mac は `git fetch` 後の switch から旧来歴を拒否する。fetch していない host は古い `origin/main` を信頼し続ける |
 
 初回の登録 (本人):
 
@@ -860,11 +863,19 @@ CI には署名鍵を置かない。署名は macbook-air の Secretive (Secure 
 2. Secretive の「Copy Public Key」で公開鍵を取り出し、Air の `~/.ssh/dotfiles-provenance.pub` に保存する。公開鍵は秘密情報ではない。
 3. allowed_signers の PR を作る。中身は `owner namespaces="hikaevi-provenance" ecdsa-sha2-nistp256 <公開鍵>` の 1 行だけ。merge で信頼が有効になる。
 
-毎回の適用 (Air で署名し、適用先の host で検証する):
+Mac への適用 ([ms-a2 は pull-cd で配布](fleet.md#ms-a2-の-nixos-配布)):
 
-1. 適用先の host と Air の両方を `git fetch && git merge --ff-only origin/main` で同じ commit にし、`git rev-parse HEAD` が一致することを確かめる。追跡ファイルの未 commit 変更は退避する。
+1. Air と適用先の `~/dotfiles` で追跡ファイルの未 commit 変更を退避し、main で `git fetch origin main && git merge --ff-only origin/main` を実行する。各 Mac で `git rev-parse HEAD origin/main` の出力がすべて同じ commit であることを確かめる。
 2. Air: `SSH_AUTH_SOCK=~/Library/Containers/com.maxgoedjen.Secretive.SecretAgent/Data/socket.ssh python3 -I scripts/provenance-attest.py --key ~/.ssh/dotfiles-provenance.pub` を実行する。Touch ID で署名し、来歴は git 管理外の `.github/provenance/attestation.json` に書き出されて、その場で検証される。
-3. 適用先: `mkdir -p .github/provenance && ssh macbook-air cat dotfiles/.github/provenance/attestation.json > .github/provenance/attestation.json` で来歴を取り込み、`python3 -I scripts/provenance-verify.py --signers-ref origin/main` で検証する。転送路は信頼しない。来歴の真正性は署名で確かめる。
-4. 適用先: `nix run .#switch` を実行する。
+3. Air 以外の Mac (Studio など) に適用するときだけ、適用先で次を実行する。転送した来歴は署名を検証してから置き換える。Air は手順 2 の生成物をそのまま使う。
 
-来歴は commit ごとに作り直す。HEAD が変わると tree digest が一致せず、switch は止まる。
+   ```bash
+   tmp=$(mktemp .github/provenance/incoming.XXXXXX) &&
+     ssh macbook-air cat dotfiles/.github/provenance/attestation.json > "$tmp" &&
+     python3 -I scripts/provenance-verify.py --attestation "$tmp" --signers-ref origin/main &&
+     mv "$tmp" .github/provenance/attestation.json
+   ```
+
+4. 検証に成功したら適用先で `nix run .#switch` を実行する。
+
+来歴は commit ごとに作り直す。対象の tree が変わると digest が一致せず、switch は止まる。
