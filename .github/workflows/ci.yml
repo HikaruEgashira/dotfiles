@@ -58,7 +58,7 @@ jobs:
       - name: Run formatter check
         timeout-minutes: 5
         run: nix build --no-link --print-build-logs '.#checks.x86_64-linux.formatting'
-      - name: Run linters (deadnix + shellcheck)
+      - name: Run linters (statix + deadnix + shellcheck)
         timeout-minutes: 5
         run: nix run --accept-flake-config '.#lint'
       - name: Run activation tests
@@ -110,14 +110,11 @@ jobs:
         timeout-minutes: 5
         run: nix build --no-link --print-build-logs '.#checks.x86_64-linux.xdg-entries-guards'
       - name: Build MEL (Minimum Equipment List)
-        # MEL は essential 階層: 失敗したら全 PR をブロックする。
-        # 通常 packages の breakage は eval gate のみ (warning 扱い)。
+        # 最低限必要なパッケージは評価だけではビルドの失敗を検出できない。
         timeout-minutes: 15
         run: nix build --no-link --print-build-logs --accept-flake-config '.#checks.x86_64-linux.mel'
       - name: Evaluate home-manager configuration
-        # 完全ビルドは crush 等の go テスト走行で 25min を超える上、
-        # 実際にデプロイされるのは aarch64-darwin。eval だけでも cocoapods
-        # のような platform-mismatch は捕捉できるので CI ではここで止める。
+        # 全構成のビルドを省き、drvPath の評価で対象プラットフォームの不整合を検出する。
         timeout-minutes: 10
         run: |
           nix eval --raw '.#checks.x86_64-linux.build.drvPath'

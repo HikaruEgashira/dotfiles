@@ -16,7 +16,7 @@ done
 
 if [ "$unexpected" -eq 1 ]; then
   echo ""
-  echo "declare it in docs/launchd.md or remove it"
+  echo "check the Home Manager launchd.agents declarations and the allowlist in flake.nix"
   exit 1
 fi
 echo "OK: no unexpected third-party launchd agents"
