@@ -25,6 +25,8 @@
     # 詰めすぎは予約ではなく、slice の実使用と MemAvailable の実測で止まる
     memory.budgetGiB = 44;
     reservePerVcpuGiB = 0.75;
+    # 起動直後の見込み。上限 (2 GiB/vCPU、agent 6 GiB) で数えると、実使用 13 GiB でも見込みだけで枠が埋まる
+    growthPerVcpuGiB = 1;
     shared = {
       max = 48;
       reserveGiB = 0.5;
@@ -35,8 +37,10 @@
         4
       ];
       reserveGiB = 1;
+      growthGiB = 2; # 実測の anon は 0.4–2.2 GiB
     };
     gui.enable = true;
+    pressure.ioFullAvg10Max = 10;
 
     priorityRepos = [ "gh-intel/*" ];
     repoCpuShare = 0.5;
