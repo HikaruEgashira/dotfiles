@@ -785,8 +785,26 @@
           # ms-a2 は信頼区分が低いので、手元の sudo 鍵を信頼させない (docs/security/threat-model.md F1)
           ms-a2-no-sudo-agent =
             assert !(msA2.config.environment.etc ? "ssh/sudo_authorized_keys");
+            assert !(msA2.config.environment.etc ? "ssh/air-studio-sudo.pub");
             assert !msA2.config.security.pam.sshAgentAuth.enable;
             msA2.pkgs.writeText "ms-a2-no-sudo-agent" "ok";
+          # 鍵ファイルが無い・空のとき pam_rssh は失敗を返す。sufficient なら失敗しても次の pam_tid とパスワードへ進む
+          mac-studio-sudo-agent =
+            let
+              studio = self.darwinConfigurations.mac-studio;
+              air = self.darwinConfigurations.hikae;
+              sudoLocal = host: host.config.security.pam.services.sudo_local.text;
+              managedEtc = map (e: e.target) (builtins.attrValues studio.config.environment.etc);
+            in
+            assert
+              sudoLocal studio == ''
+                auth       optional       ${studio.pkgs.pam-reattach}/lib/pam/pam_reattach.so ignore_ssh
+                auth       sufficient     ${studio.pkgs.pam_rssh}/lib/libpam_rssh.dylib auth_key_file=/etc/ssh/air-studio-sudo.pub
+                auth       sufficient     pam_tid.so
+              '';
+            assert !(builtins.elem "ssh/air-studio-sudo.pub" managedEtc);
+            assert !(nixpkgs.lib.hasInfix "pam_rssh" (sudoLocal air));
+            msA2.pkgs.writeText "mac-studio-sudo-agent" "ok";
           thin-client-no-aws =
             let
               air = self.homeConfigurations.hikae.config;
