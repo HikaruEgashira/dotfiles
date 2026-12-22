@@ -6,6 +6,7 @@
 # refresh token は agent backend でしか使えないため、8h 毎の device flow を避けて
 # 自動更新するには agent を launchd で常駐させ、login 後に 1 回 unlock する。
 # unlock は passphrase を永続化しない設計なので `ghtkn agent unlock --enable-refresh` を手で実行する。
+# WSL だけは dpapi.enable で、Windows の DPAPI で暗号化した passphrase から解除する helper を置く。
 # linux (WSL) は root が容易に取れる環境なので refresh token を有効化しない (ghauth.sh)。
 #
 # App の階層 (docs/security/threat-model.md F7):
@@ -85,6 +86,15 @@ in
       default = "${config.xdg.cacheHome}/ghtkn-ops/agent.sock";
       description = "ops agent の socket。ai-sandbox は親 dir ごと deny する";
     };
+    dpapi = {
+      enable = lib.mkEnableOption "DPAPI で保管した passphrase で ghtkn agent を解除する helper (WSL 専用)";
+      dir = lib.mkOption {
+        type = lib.types.str;
+        readOnly = true;
+        default = "${config.xdg.dataHome}/ghtkn-dpapi";
+        description = "helper と保管値の置き場所。ai-sandbox は dir ごと deny する";
+      };
+    };
   };
 
   config = lib.mkMerge [
@@ -93,6 +103,10 @@ in
         {
           assertion = !(readonly && cfg.ops.enable);
           message = "dotfiles.ghtkn.ops.enable は readonly 端末に置けない";
+        }
+        {
+          assertion = cfg.dpapi.enable -> pkgs.stdenv.hostPlatform.isLinux;
+          message = "dotfiles.ghtkn.dpapi.enable は WSL 専用";
         }
       ];
 
@@ -128,6 +142,17 @@ in
         ghtkn-agent = agentFor "dev.egahika.ghtkn-agent" "ghtkn-agent" { };
       };
     }
+
+    (lib.mkIf (cfg.dpapi.enable && pkgs ? ghtkn) {
+      # ~/.local/bin は codex sandbox から読めるので、保管値と同じ deny 対象の dir に置く
+      home.file."${cfg.dpapi.dir}/ghtkn-unlock".source = pkgs.writeShellScript "ghtkn-unlock" ''
+        exec ${pkgs.python3}/bin/python3 -I ${./ghtkn/dpapi-unlock.py} \
+          --ghtkn ${pkgs.ghtkn}/bin/ghtkn \
+          --powershell /mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe \
+          --store ${lib.escapeShellArg "${cfg.dpapi.dir}/passphrase.dpapi"} \
+          "$@"
+      '';
+    })
 
     (lib.mkIf (cfg.ops.enable && pkgs ? ghtkn) {
       # ops App は既定の ghtkn.yaml に載せない。既定 agent (sandbox から届く) が ops の token を持つ経路を作らない

@@ -74,6 +74,10 @@ let
     # browser-auth の承認監査ログ。要求 id やアカウント名を読ませない
     "${home}/.local/state/browser-auth"
   ];
+  # ghtkn の passphrase の DPAPI 保管値と解除 helper (WSL だけ)
+  dpapiSecrets = lib.optionals config.dotfiles.ghtkn.dpapi.enable [
+    config.dotfiles.ghtkn.dpapi.dir
+  ];
   # ~/.cache/hikaevi/*.json は hikaevi[bot] の installation token で、sandbox の gh wrapper が使う前提なので deny しない
 
   # 署名専用 agent だけを SSH_AUTH_SOCK として見せ、認証鍵の agent には繋がせない
@@ -178,8 +182,8 @@ let
       };
       filesystem = {
         allowWrite = writable;
-        denyRead = secrets;
-        denyWrite = secrets ++ persistence;
+        denyRead = secrets ++ dpapiSecrets;
+        denyWrite = secrets ++ dpapiSecrets ++ persistence;
       };
       allowAppleEvents = true;
     };
@@ -193,6 +197,7 @@ let
   // lib.genAttrs writable (_: "write")
   // lib.genAttrs codexReadOnly (_: "read")
   // lib.genAttrs secrets (_: "deny")
+  // lib.genAttrs dpapiSecrets (_: "deny")
   // lib.genAttrs codexPersistence (_: "deny");
   filesystemToml = "{${
     lib.concatMapStringsSep "," (p: ''"${p}"="${codexFilesystem.${p}}"'') (
