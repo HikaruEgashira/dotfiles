@@ -278,15 +278,36 @@ report_codex_workspaces() {
   done
 }
 
+trash_added_at() {
+  /usr/bin/osascript -l JavaScript - "$1" 2>/dev/null <<'JS'
+ObjC.import("Foundation");
+function run(argv) {
+  const url = $.NSURL.fileURLWithPath(argv[0]);
+  const added = Ref();
+  if (url.getResourceValueForKeyError(added, $.NSURLAddedToDirectoryDateKey, null) && added[0])
+    return Math.ceil(added[0].timeIntervalSince1970);
+}
+JS
+}
+
 step_trash() {
-  echo "==> trash: ${TRASH_AGE_DAYS}d 以上前の項目"
-  [ -d "$HOME/.Trash" ] || return 0
+  local trash="$HOME/.Trash" cutoff item added count=0
+  echo "==> trash: ゴミ箱に移してから ${TRASH_AGE_DAYS}d 以上の項目"
+  [ -d "$trash" ] && [ ! -L "$trash" ] || return 0
+  cutoff=$(date +%s) || return 0
+  cutoff=$((cutoff - TRASH_AGE_DAYS * 86400))
+  # ハードリンクの追加日時は信頼できず、更新日時はゴミ箱へ移しても変わらない。
+  while IFS= read -r -d '' item; do
+    added=$(trash_added_at "$item") || continue
+    [[ $added =~ ^[1-9][0-9]{0,9}$ ]] && [ "$added" -le "$cutoff" ] || continue
+    count=$((count + 1))
+    if [ "$DRY_RUN" -eq 0 ]; then
+      rm -rf -- "$item" || echo "trash: 削除失敗: $item" >&2
+    fi
+  done < <(find "$trash" -mindepth 1 -maxdepth 1 \( -type d -o \( -type f -links 1 \) \) -print0 2>/dev/null)
   if [ "$DRY_RUN" -eq 1 ]; then
-    find "$HOME/.Trash" -mindepth 1 -maxdepth 1 -mtime "+$TRASH_AGE_DAYS" 2>/dev/null | wc -l |
-      xargs -I {} echo "  [dry-run] ~/.Trash ({} items)"
-    return 0
+    echo "  [dry-run] ~/.Trash ($count items)"
   fi
-  find "$HOME/.Trash" -mindepth 1 -maxdepth 1 -mtime "+$TRASH_AGE_DAYS" -exec rm -rf {} + 2>/dev/null || true
 }
 
 step_podman() {
