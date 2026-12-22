@@ -30,7 +30,7 @@ nix run ~/dotfiles#launchd-audit                        # 野良 agent の検知
 | `com.superlogical.rex.server.*`       | Rex 自己管理                                               | app 起動時      | 64 hex の suffix を許容                                                        |
 | `dev.herdr.server.*`                  | herdr 自己管理                                             | server 起動時   | PID 等の suffix を許容                                                         |
 | `dev.egahika.dotfiles-sync`           | home-manager (`modules/programs/dotfiles-sync.nix`)        | 毎日 09:00      | main 追従 + 再 activation                                                      |
-| `dev.egahika.clean-worktree`          | home-manager (`modules/programs/clean-worktree.nix`)       | 毎週月 09:30    | merged worktree 掃除                                                           |
+| `dev.egahika.clean-worktree`          | home-manager (`modules/programs/clean-worktree.nix`)       | 毎週月 09:30    | clean かつ未ロックの worktree を、マージ済みまたは最終活動から 7 日超で削除    |
 | `dev.egahika.disk-maintenance`        | home-manager (`modules/programs/disk-maintenance.nix`)     | 6h 毎 + login   | 空き率連動の容量回収 + ghq clone 棚卸し (dry-run)                              |
 | `dev.egahika.resource-audit`          | home-manager (`modules/programs/disk-maintenance.nix`)     | 10 分毎 + login | メモリ圧力と HOME の空き率を記録し、圧力上昇・容量不足・判定不能を通知         |
 | `dev.egahika.claude-otel-collector`   | home-manager (`modules/programs/claude-otel.nix`)          | 常駐            | Claude Code の telemetry を `127.0.0.1:4318` で受け、ディスクの queue から再送 |
@@ -87,12 +87,11 @@ linux host では launchd の代わりに Home Manager が systemd user service 
 
 残骸・重複。`scripts/launchd-cleanup.sh` を通常ユーザで実行して削除する（内部で必要な箇所だけ `sudo` を呼ぶ。冪等）。
 
-| 対象                                            | 理由                                                                      |
-| ----------------------------------------------- | ------------------------------------------------------------------------- |
-| `com.google.keystone.{agent,xpcservice}`        | plist が空 dict の死骸。`/Library/Google/GoogleSoftwareUpdate` も空       |
-| `com.cloudflare.cloudflared` daemon             | token ファイル欠落で起動失敗。CLI は nix (`pkgs.cloudflared`) で足りる    |
-| `net.tunnelblick.tunnelblick{,.launcher}` + app | VPN プロファイルが空。`openvpn` は nix 管理                               |
-| watchman agent + `pkgs.watchman`                | 唯一の利用者 pleno-live が dormant。Metro は内蔵 watcher にフォールバック |
+| 対象                                            | 理由                                                                   |
+| ----------------------------------------------- | ---------------------------------------------------------------------- |
+| `com.google.keystone.{agent,xpcservice}`        | plist が空 dict の死骸。`/Library/Google/GoogleSoftwareUpdate` も空    |
+| `com.cloudflare.cloudflared` daemon             | token ファイル欠落で起動失敗。CLI は nix (`pkgs.cloudflared`) で足りる |
+| `net.tunnelblick.tunnelblick{,.launcher}` + app | VPN プロファイルが空。`openvpn` は nix 管理                            |
 
 ## 検知
 
