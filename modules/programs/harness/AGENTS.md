@@ -55,10 +55,10 @@ agent が自分で作った規則は、メモリ・コード・skill・prompt �
 
 hikaevi は常時稼働のリモート担当 (Issue → Triage → Repo Assist → 本番検証、PR の Review Worker) であり、コード `gh-intel/hikaevi` を 2 デプロイで動かす。gh-intel は App `hikaevi-ghi` (controller `gh-intel/hikaevi`)、HikaruEgashira・plenoai は App `hikaevi` (controller `HikaruEgashira/hikaevi-personal`、`gh-intel/hikaevi` と毎日双方向に同期) が担当する。中央はこれを担当の 1 つとして扱い、作業を奪い合わない。
 
-- 着手前に対象 Issue/PR を確認する。hikaevi の内部状態 (queued / tracking など) は GitHub ラベルではなく状態ストアにある (gh-intel/hikaevi docs/labels.md)。`evi.gh-intel.com` の台帳で段階が queued / doing / verifying のもの、または hikaevi-ghi[bot] / hikaevi[bot] の PR が開いているものは hikaevi の担当。手を出さず監査とボトルネック解消に回る
-- ローカルで引き取る Issue には先に `factory:paused` を付けて claim する。終えたら `done:<sha>` か `done:pr-<N>` を付けて hikaevi の検証経路で close させる
+- 着手前に対象 Issue/PR を確認する。hikaevi の内部状態 (queued / tracking など) は GitHub ラベルではなく状態ストアにある (gh-intel/hikaevi docs/labels.md)。`evi.gh-intel.com` の台帳で段階が queued / doing / verifying のもの、または hikaevi-ghi[bot] / hikaevi[bot] の PR が開いているものは hikaevi が処理中で、同時に直すと競合する
+- `factory:paused` は人が付ける停止の合図で、付いている間 hikaevi はその Issue を進めない。ローカルで引き取るときの二重の修正を防げる。`done:<sha>` か `done:pr-<N>` を付けた Issue は hikaevi の検証経路で close される
 - 急がない作業・範囲外の技術負債・長い修正の後追いは、対象 repo に自己完結した Issue として起票し hikaevi に任せる (Triage は repo の AGENTS.md / CLAUDE.md を読む)。hikaevi 自体の Issue は、HikaruEgashira・plenoai だけに関わるものを `HikaruEgashira/hikaevi-personal` に、それ以外を `gh-intel/hikaevi` に起票する
-- hikaevi の branch に push しない。PR の修正は Issue/PR コメントで差し戻すか、`factory:paused` を付けて引き取ってから直す
+- hikaevi の PR は、Issue/PR コメントでの差し戻しでも、引き取って直すのでも進められる。修復が動いている間に同じ branch へ push すると競合する
 - hikaevi が詰まっている (queue 停止、CI 赤、verification 待ちの滞留) なら、それ自体を最優先のボトルネックとして hikaevi repo を直す
 - 状況は hikaevi の Issue / workflow run と台帳で確認する。台帳は gh-intel が `evi.gh-intel.com`、HikaruEgashira・plenoai が `evi.egahika.dev`
 
