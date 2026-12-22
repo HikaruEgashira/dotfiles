@@ -28,6 +28,11 @@
       url = "github:nix-community/NixOS-WSL";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    # commit で固定し、週次の lock 更新ではなく版を上げる PR で本番の runner を入れ替える
+    nix-ephemeral-runner = {
+      url = "github:HikaruEgashira/nix-ephemeral-runner/dafb01daa4523ef64e8186b1c96fc4c98d7eefb4";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     treefmt-nix = {
       url = "github:numtide/treefmt-nix";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -35,7 +40,7 @@
   };
 
   outputs =
-    {
+    inputs@{
       self,
       nixpkgs,
       nix-darwin,
@@ -96,6 +101,7 @@
         };
 
       msA2 = nixpkgs.lib.nixosSystem {
+        specialArgs = { inherit inputs; };
         modules = [
           disko.nixosModules.disko
           home-manager.nixosModules.home-manager
