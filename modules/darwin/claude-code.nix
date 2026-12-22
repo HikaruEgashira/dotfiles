@@ -30,6 +30,8 @@ let
           OTEL_METRIC_EXPORT_INTERVAL = "10000";
         };
         syncClaudeAiSkills = false;
+        # 同じ内容を下の CLAUDE.md で全 config dir に配るため、ユーザー層の写しは二重に読ませない
+        claudeMdExcludes = [ "${config.users.users.${config.system.primaryUser}.home}/.claude/CLAUDE.md" ];
         language = "japanese";
       }
       // lib.optionalAttrs direct { otelHeadersHelper = toString headers; }
@@ -40,6 +42,7 @@ in
 {
   system.activationScripts.postActivation.text = lib.mkAfter ''
     install -d -m 755 -o root -g wheel "${dir}"
+    install -m 644 -o root -g wheel ${../programs/harness/AGENTS.md} "${dir}/CLAUDE.md"
     install -m 644 -o root -g wheel ${managedSettings} "${dir}/managed-settings.json"
   '';
 }
