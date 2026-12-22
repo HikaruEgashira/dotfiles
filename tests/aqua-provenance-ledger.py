@@ -52,8 +52,13 @@ def check_gypxy(text: str, entries: list[dict]) -> list[str]:
         return ["expected one gypxy pin"]
     version = versions[0]
     prefix = f"github_release/github.com/gh-intel/gh-intel/gypxy/{version}/gypxy_{version}"
+    # aqua update-checksum --prune は supported_envs に無い platform の checksum を消す
+    envs_block = re.search(r"^  supported_envs:\n((?:    - \S+\n)+)", text, re.M)
+    envs = set(re.findall(r"- (\S+)", envs_block.group(1))) if envs_block else set()
     errors = []
     for target in ("darwin_amd64", "darwin_arm64", "linux_amd64", "linux_arm64"):
+        if not envs & {target.split("_")[0], target.replace("_", "/")}:
+            errors.append(f"aqua.yaml: supported_envs does not cover gypxy {target}")
         key = f"{prefix}_{target}.tar.gz"
         matches = [entry for entry in entries if entry.get("id") == key]
         if (
@@ -82,6 +87,9 @@ def main() -> int:
         return 1
     if not check(aqua_text, script_text, ledger_text + "gone/pkg\taccepted: x\n", registry_text):
         print("FAIL: guard accepted a stale ledger row", file=sys.stderr)
+        return 1
+    if not check_gypxy(aqua_text.replace("    - linux/arm64\n", ""), entries):
+        print("FAIL: guard accepted supported_envs without linux/arm64", file=sys.stderr)
         return 1
     print("ok: aqua provenance ledger")
     return 0
