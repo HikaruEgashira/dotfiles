@@ -11,7 +11,7 @@ Nix flake + nix-darwin + home-manager で aarch64-darwin の環境を宣言管�
 | システム層 (nix.conf, firewall, sudo, signed pkg) | `modules/darwin/*.nix` |
 | upstream binary の CLI | `modules/programs/aqua/` の local registry + checksum |
 | nixpkgs cache に無い GUI | 上流署名済み installer。root installer は `modules/darwin/native-apps/` |
-| AI agent 共有 system prompt | `modules/programs/harness/AGENTS.md` が single source。live の `settings.json` / `opencode.json` は repo 管理しない。Claude Code に強制する設定は `modules/darwin/claude-code.nix` の managed settings |
+| AI agent 共有 system prompt | `modules/programs/harness/AGENTS.md` が single source。Claude Code へは OS 層の managed `CLAUDE.md` (全 config dir) と、OS 層が無い端末向けの `~/.claude/CLAUDE.md` (通常ファイル) で配る。live の `settings.json` / `opencode.json` は repo 管理しない。Claude Code に強制する設定は `modules/darwin/claude-code.nix` の managed settings |
 | repo が使う secret | 正史は `~/.config/secrets/env.age`。repo の `.envrc` に `use secrets <KEY>` を書いて direnv で局所ロードする (`docs/operations.md` §2.6) |
 | tool の telemetry 分類と DNS denylist | `lib/telemetry-ledger.json` (`docs/operations.md` §4.10) |
 | 端末の信頼区分と脅威モデル | `docs/security/threat-model.md`。ms-a2 (認証情報なし) から高区分への書き込み経路を作らない |
