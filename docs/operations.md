@@ -13,7 +13,7 @@
 | 静的検査         | `cd ~/dotfiles && nix run .#lint`                  | statix + deadnix + shellcheck (CI と同一)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | 整形             | `cd ~/dotfiles && nix fmt`                         | nixfmt + prettier + shfmt                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | flake gate       | `nix flake check ~/dotfiles --accept-flake-config` | formatter + eval + apps + checks                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| inputs 更新      | `cd ~/dotfiles && nix run .#update`                | 全 inputs を latest に bump + substitutable gate (1.3)。`-- --activate` で適用。週次 GH Actions は同じ gate を通した変更だけを main に直接 push。手動更新は検証後に commit / push する                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| inputs 更新      | `cd ~/dotfiles && nix run .#update`                | 全 inputs を latest に bump + substitutable gate (1.3)。変更した `flake.lock` は PR で main に入れてから適用する。`-- --activate` は未 commit の `flake.lock` を来歴検証が拒否するので使えない。週次の `flake-update` workflow も同じ gate を通した変更を PR にする                                                                                                                                                                                                                                                                                                                                             |
 | cache 検査       | `cd ~/dotfiles && nix run .#substitutable-gate`    | 現 lock で darwin system + home activation の閉包に cache.nixos.org から取れない package が無いことを確認する (1.3)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | 容量 maintenance | `~/dotfiles/scripts/disk-maintenance.sh --dry-run` | tombstone (退役 tool の state、`~/ghq` 配下の `.pnpm-store`) は毎回消し、artex / containers / Codex / oMLX (§7) の大きさを週次で `~/.local/state/disk-maintenance/sizes.tsv` に記録する。空き率が 10% 未満のときだけ nix GC (30d より古い世代込み) → optimise → キャッシュ (artex `import/` 含む) → Codex 旧 release → artex deploy 世代 (`backups/` `deploy-staging/` の新しい 2 つ以外) → ゴミ箱 → podman (未使用 image/container、30 日起動の無い VM) の順に回収して目標に届いた時点で止まる。launchd は 6h 毎 + login 時。実削除は `--dry-run` を外す。手元に要らない大物は `--archive PATH` で S3 へ (7.2) |
 | ghq clone 棚卸し | `~/dotfiles/scripts/ghq-clean.py --dry-run`        | clone root と upstream 無し branch / local-only commit を表示し、どちらかがある clone は `--allow-unpushed` を付けない限り保護する。定期実行も dry-run のみ。詳細と明示削除手順は 7.3                                                                                                                                                                                                                                                                                                                                                                                                                           |
@@ -54,7 +54,7 @@ Aqua は `~/.local/share/aquaproj-aqua/bin` に proxy だけを作り、初回�
 
 ### 1.3 substitutable gate (`scripts/substitutable-gate.sh`)
 
-inputs を bump した lock が「ローカル source build 禁止」を守っているかを、適用前に判定する。`nix build --dry-run --option substituters https://cache.nixos.org` で `darwinConfigurations.hikae.system` と `homeConfigurations.hikae.activationPackage` の閉包を評価し、「will be built」に残る derivation を `nix derivation show` で分類する。
+inputs を bump した lock が、allowlist に無いローカル source build を増やしていないかを、適用前に判定する。`nix build --dry-run --option substituters https://cache.nixos.org` で `darwinConfigurations.hikae.system` と `homeConfigurations.hikae.activationPackage` の閉包を評価し、「will be built」に残る derivation を `nix derivation show` で分類する。
 
 | 分類  | 判定                                              | 扱い                                                                                       |
 | ----- | ------------------------------------------------- | ------------------------------------------------------------------------------------------ |
@@ -72,7 +72,7 @@ allowlist は「cache に無いと分かっていて持っているもの」の�
 | ---------------------------------- | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
 | 本機 `nix run .#update`            | darwin system + home activation (aarch64-darwin) | gate が落ちたら flake.lock は bump 済みのまま残る。`git checkout flake.lock` で戻すか、原因 package を 2.5 へ逃がす   |
 | `flake-update.yml` (aarch64-linux) | 同じ 2 target                                    | dry-run は eval と cache 問い合わせだけなので runner の system に依存しない。落ちたら PR を作らず workflow が赤になる |
-| `ci.yml`                           | 対象外                                           | PR では lock が変わらない。package 追加時の cache 有無は `nix run .#substitutable-gate` を手で回す                    |
+| `ci.yml`                           | 対象外                                           | CI は gate を実行しない。lock か package を変える PR では `nix run .#substitutable-gate` を手元で回す                 |
 
 `workflow_dispatch` の `dry_run=true` は bump と gate だけ走らせ push しない。gate 自体の動作確認に使う。
 
@@ -88,13 +88,11 @@ sed -i '' 's|gh-intel@gypxy/v.*|gh-intel@gypxy/vX.Y.Z|' modules/programs/aqua/aq
 aqua update-checksum -a --prune
 # 2. Mac: cosign bundle と sha256 を検証し、asset を ms-a2 の store に入れる
 scripts/gypxy-seed.sh ms-a2
-# 3. merge 後、ms-a2: ユーザー層を build して activate する (sudo 不要)
-hm=$(nix build --no-link --print-out-paths --refresh \
-  "github:HikaruEgashira/dotfiles/main#nixosConfigurations.ms-a2.config.home-manager.users.hikae.home.activationPackage")
-"$hm/activate"
+# 3. merge する。ms-a2 は main を自動で取得し、ユーザー層を含む NixOS 世代を適用する (docs/fleet.md)。反映を確かめる
+ssh ms-a2 'nixos-version --configuration-revision; systemctl --user status gypxy --no-pager'
 ```
 
-手順 2 を飛ばすと手順 3 の build が失敗し、動いている hub は旧版のまま応答を続ける。unit の再起動は store path が変わった時だけで、新 process が bind するまで listener が閉じる。
+手順 2 は merge の前に済ませる。飛ばすと ms-a2 の自動配布は build で失敗し、hub は旧版のまま応答を続け、以後の main の変更も届かない。asset を store に入れれば、次の照合 (約 2 分ごと) で適用される。unit の再起動は store path が変わった時だけで、新 process が bind するまで listener が閉じる。
 
 ## 2. 何かを追加する
 
@@ -713,7 +711,7 @@ wsl.exe --terminate NixOS   # Windows 側で distro を再起動し、hikae と�
 
 `system.stateVersion` は導入した NixOS-WSL tarball の NixOS release に合わせる。適用前に `nixos-version` と `hosts/wsl/default.nix` の値を比べ、違えば `hosts/wsl/default.nix` を直してから switch する。既存 host で値を上げるのは release notes の移行手順を確認した後だけにする。
 
-`nixos-wsl` input の lock entry は手で書かない。input を新しく足したときは `flake-update` workflow を `lock_input=nixos-wsl` (結果を残す Issue があれば `issue_number`) で dispatch し、bot が flake.lock を commit する。CI は eval 前に `nix flake lock` を走らせるため、lock 前の PR でも formatter check の source が eval 中に変わらない。
+`nixos-wsl` input の lock entry は `nix flake update nixos-wsl` で作り、PR に含める。Nix が無い環境で input を足したときは、`flake-update` workflow を `lock_input=nixos-wsl` (結果を残す Issue があれば `issue_number`) で dispatch すると、bot が flake.lock を更新する PR を作る。CI は eval 前に `nix flake lock` を走らせるため、lock 前の PR でも formatter check の source が eval 中に変わらない。
 
 常駐は launchd の代わりに systemd user service で動く。
 

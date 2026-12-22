@@ -23,7 +23,7 @@ Nix flake + nix-darwin + home-manager で aarch64-darwin の環境を宣言管�
 
 | コマンド | 効果 |
 | --- | --- |
-| `nix run .#switch` | システム更新の適用。sudo で darwin-rebuild を実行する。TTY が無い場合は `SUDO_ASKPASS` か `SWITCH_SUDO_STDIN=1` (stdin からパスワード) を使う。ソフトウェア変更では使わない。 |
+| `nix run .#switch` | システム更新の適用。sudo で darwin-rebuild を実行する。TTY が無くても `sudo -n` が通ればそのまま進む。通らないときは `SUDO_ASKPASS` か `SWITCH_SUDO_STDIN=1` (stdin からパスワード) を使う。ソフトウェア変更では使わない。 |
 | `nix run .#homeConfigurations.hikae.activationPackage` | ソフトウェア層 (home-manager) の適用 (macbook-air)。sudo も OS 層の build も走らない。Mac Studio では activation が拒否する。 |
 | `nix fmt` / `nix run .#lint` | 整形 / deadnix + shellcheck |
 | `nix flake check` | formatter + eval + guards |
@@ -43,10 +43,10 @@ Nix flake + nix-darwin + home-manager で aarch64-darwin の環境を宣言管�
 
 - declarative 優先。シェルから `git config --global` 等で永続変更しない。
 - `home.packages` を直接書かず ledger 経由にする。purpose は `build/edit/ops/comm/observe/play/util`。
-- ローカル source build 禁止。`cache.nixos.org` から output が取れる pkg だけを Nix registry に入れ、無い CLI は checksum 必須の Aqua、GUI は hash と Team ID を検証する上流署名済み installer へ逃がす。`overrideAttrs` でハッシュを変質させるパッチも禁止。
+- ローカル source build は、理由を書いて `scripts/substitutable-gate-allow.txt` に載せた例外だけにする。それ以外は、`cache.nixos.org` から output が取れる pkg だけを Nix registry に入れ、無い CLI は checksum 必須の Aqua、GUI は hash と Team ID を検証する上流署名済み installer へ逃がす。`overrideAttrs` でハッシュを変質させるパッチも禁止。
 - git transport は HTTPS only。認証は `ghtkn git-credential` (GitHub App `ghtkn-hikae` の 8h user access token)。`gh` も ghtkn 経由の wrapper。再認証は `ghauth` を端末で実行する。
 - secret は `~/.config/secrets/env.age` に置き、`.envrc` の `use secrets <KEY>` で必要な repo にだけ渡す。シェル起動時の全キー export、commit、`home.file` へのハードコードはしない。
-- `flake.lock` は週次 workflow が更新する。手動で書き換えない。
+- `flake.lock` は週次の `flake-update` workflow、`nix run .#update`、`nix flake update <input>` のどれかで更新し、PR で main に入れる。手元で更新したら `nix run .#substitutable-gate` を通す (`docs/operations.md` §1.3)。
 - CI を緑にしてから merge。
 
 ## コメント
