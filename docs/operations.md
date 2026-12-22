@@ -126,7 +126,8 @@ linux host は nix-darwin を使わず、`hosts/<HOST>/home.nix` を `(mkHome "<
 3. 移設対象にしてよいのは「そのツールが `$XDG_*_HOME` を尊重する env を持つ」「legacy path を他の module が所有していない」「XDG 非対応の固定 path をツールが持たない」の 3 条件を満たすもの。
    - 除外例: `~/.aws` (`modules/programs/aws.nix` が config を所有し、`sso/` `cli/` の cache は固定 path)、`~/.terraform.d` (terraform が `checkpoint_*` を固定 path に書く)。
 4. env を継承しない起動経路 (GUI / launchd) が legacy path を作り直すことがある。ツールが**書かない** config ファイルなら HM が所有してよい (`~/.npmrc` の `cache=` が実例)。ツール自身が書くファイル (`go env -w` の `GOENV`) は綱引きになるので所有しない。
-5. `nix run ~/dotfiles#xdg-audit` が exit 0 になることを確認してから commit する。
+5. commit 前に作業ツリーで `system=$(nix eval --impure --raw --expr builtins.currentSystem)` を設定し、`nix eval --raw ".#apps.$system.xdg-audit.program"` で entries を評価する。`nix build --no-link ".#checks.$system.xdg-entries-guards"` でスキーマの検査も確認する。
+6. merge 後に `~/dotfiles` の main から Home Manager を適用し、`nix run ~/dotfiles#xdg-audit` が exit 0 になることを確認する。適用前のログインシェルに新しい環境変数がないと `DRIFT` になる。
 
 ### 2.5 Nix cache に output が無い package を足す
 
@@ -472,13 +473,13 @@ Chrome 拡張 (mac-studio) --POST /v1/request--> approver (macbook-air, tailscal
 
 ### 4.2 CI が落ちた
 
-| 失敗ステップ                          | 主因 / 対応                                                                                       |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `Run formatter check`                 | `nix fmt` を走らせて再 commit                                                                     |
-| `Run linters (deadnix + shellcheck)`  | `nix run .#lint` をローカルで叩いてエラーを再現、修正                                             |
-| `Evaluate home-manager configuration` | platform-mismatch (darwin-only pkg を `cross` に入れた等)。`darwinOnly` に移す                    |
-| `Eval determinism gate`               | `builtins.currentTime` / IFD など impurity が混入した。当該 commit を切り戻し                     |
-| `Build MEL`                           | MEL essential pkg のいずれかが破損。nixpkgs を一時的に pin するか、必須パッケージの選定を見直す。 |
+| 失敗ステップ                                  | 主因 / 対応                                                                                       |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `Run formatter check`                         | `nix fmt` を走らせて再 commit                                                                     |
+| `Run linters (statix + deadnix + shellcheck)` | `nix run .#lint` をローカルで叩いてエラーを再現、修正                                             |
+| `Evaluate home-manager configuration`         | platform-mismatch (darwin-only pkg を `cross` に入れた等)。`darwinOnly` に移す                    |
+| `Eval determinism gate`                       | `builtins.currentTime` / IFD など impurity が混入した。当該 commit を切り戻し                     |
+| `Build MEL`                                   | MEL essential pkg のいずれかが破損。nixpkgs を一時的に pin するか、必須パッケージの選定を見直す。 |
 
 ### 4.3 共有 skill の名前衝突
 
@@ -806,7 +807,7 @@ tmutil listlocalsnapshots /                 # com.apple.os.update-* が staged �
 sudo softwareupdate --install '<Label>' --restart   # <Label> は上の一覧の値
 ```
 
-再起動後は `nix run ~/dotfiles#launchd-audit` と `ghauth` で常駐 agent と認証を戻す。スナップショットを先に消すと staged 更新が壊れるので、必ず適用を先に済ませる。次の major は minor と同じ手順で適用できるが、nix-darwin と Nix installer の対応を確認してから行う。
+再起動後は `nix run ~/dotfiles#launchd-audit` で未知のラベルを調べる。必要な常駐 agent の状態は `launchctl print gui/$(id -u)/<label>` で確認し、登録済みで停止していれば `launchctl kickstart gui/$(id -u)/<label>` で起動する。GitHub の認証は `ghauth` で戻す。スナップショットを先に消すと staged 更新が壊れるので、必ず適用を先に済ませる。次の major は minor と同じ手順で適用できるが、nix-darwin と Nix installer の対応を確認してから行う。
 
 ### 7.2 S3 への退避 (`--archive`)
 

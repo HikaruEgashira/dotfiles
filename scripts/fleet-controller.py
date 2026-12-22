@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Reconcile Fleet with the dotfiles deploy branch and org baseline policies using only Fleet Free APIs.
 
-Fleet Free has no policy-triggered scripts, so this loop does it: read the deploy
-branch (CI fast-forwards it to each green main commit), keep policies that verify
-each Mac's applied commit and organizational baseline posture (disk encryption,
-firewall, screen lock, automatic security updates), track unreported/stale hosts
-and time-bounded exceptions, and run + re-verify the apply script on failing Macs.
+Fleet Free has no policy-triggered scripts, so this loop reads the deploy branch
+(CI advances it after main passes checks and the deploy environment is approved),
+keeps policies that verify each Mac's applied commit and organizational baseline
+posture (disk encryption, firewall, screen lock, automatic security updates), tracks
+unreported/stale hosts and time-bounded exceptions, and runs and re-verifies the
+apply script on failing Macs.
 With MDM on, it also keeps the DNS profile installed. Fleet activities (the audit log)
 are copied to stdout as `fleet-activity <json>` lines so they outlive a compromised server.
 

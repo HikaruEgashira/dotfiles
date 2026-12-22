@@ -179,10 +179,7 @@
             "*.yml"
             "*.json"
           ];
-          # prettier escapes literal `DI_*` / `PVTI_*` as markdown emphasis;
-          # AGENTS.md's agentops marker region is machine-rewritten
           settings.formatter.prettier.excludes = [
-            "AGENTS.md"
             # lazy.nvim rewrites these on every :Lazy sync; formatting them fights the tool
             "modules/programs/nvim/config/*.json"
           ];

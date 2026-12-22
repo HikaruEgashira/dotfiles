@@ -81,11 +81,12 @@ Store の plist は `/nix` が未マウントでも読める通常ファイル�
 
 linux host では launchd の代わりに Home Manager が systemd user service を生成する。鍵の投入は別 job を持たず `ExecStartPost` で行うので、`*-add` に相当する unit は無い。操作手順は `operations.md` §6.1。
 
-| Unit             | 管理                                        | 起動 | 備考                                                  |
-| ---------------- | ------------------------------------------- | ---- | ----------------------------------------------------- |
-| `ssh-agent`      | home-manager (`modules/programs/ssh.nix`)   | 常駐 | `dev.egahika.ssh-agent` + `ssh-add` 相当              |
-| `ssh-sign-agent` | home-manager (`modules/programs/ssh.nix`)   | 常駐 | `dev.egahika.ssh-sign-agent` + `ssh-sign-add` 相当    |
-| `ghtkn-agent`    | home-manager (`modules/programs/ghtkn.nix`) | 常駐 | `ghauth` が `systemctl --user start` と unlock を吸収 |
+| Unit             | 管理                                        | 起動 | 備考                                                      |
+| ---------------- | ------------------------------------------- | ---- | --------------------------------------------------------- |
+| `ssh-agent`      | home-manager (`modules/programs/ssh.nix`)   | 常駐 | `dev.egahika.ssh-agent` + `ssh-add` 相当                  |
+| `ssh-sign-agent` | home-manager (`modules/programs/ssh.nix`)   | 常駐 | `dev.egahika.ssh-sign-agent` + `ssh-sign-add` 相当        |
+| `ghtkn-agent`    | home-manager (`modules/programs/ghtkn.nix`) | 常駐 | `ghauth` が `systemctl --user start` と unlock を吸収     |
+| `gypxy`          | home-manager (`modules/programs/gypxy.nix`) | 常駐 | 既定で有効。端末の loopback で GitHub 向け git 通信を中継 |
 
 ## 撤去済み
 
@@ -99,6 +100,6 @@ linux host では launchd の代わりに Home Manager が systemd user service 
 
 ## 検知
 
-`nix run .#launchd-audit` は user domain の非 Apple agent を許容リストと突き合わせ、未知のラベルを `UNKNOWN` として報告し exit 1 する。新しい常駐を足したら、この表と許容リスト (`flake.nix`) の両方を更新する。
+`nix run .#launchd-audit` は user domain の非 Apple agent を許容リストと突き合わせ、未知のラベルを `UNKNOWN` として報告し exit 1 する。Home Manager の有効な `launchd.agents` からラベルを取得し、外部ツールの固定ラベルは `flake.nix` に列挙する。この表の編集だけでは許容リストは変わらない。
 
 動的ラベルは `com.superlogical.rex.server.` / `dev.herdr.server.` に続く空でない suffix だけを許容する。SSH の 4 ラベルは `modules/programs/ssh.nix` の宣言から自動導出する。`net.tunnelblick.launcher` は撤去済みのため許容しない。ラベル判定は `bash tests/launchd-labels.sh` でサービスに触れず検証できる。
