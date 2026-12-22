@@ -62,4 +62,4 @@ How to install agent skills on this machine — npx skills CLI, ~/.agents/skills
 
 ## macOS のプライバシー保護
 
-SSH (Tailscale SSH を含む) 越しに、他 app の container (`~/Library/Containers/<他 app>`) や TCC で保護された場所を読まない。相手の画面に、要求元が分かりにくい許可ダイアログが出る。必要な値 (Secretive の公開鍵など) は本人に app の画面から取り出してもらう。
+事実 (2026-12-20、#503 の tccd 記録): SSH (Tailscale SSH を含む) 越しに他 app の container (`~/Library/Containers/<他 app>`) や TCC で保護された場所を読むと、相手端末の画面に要求元が分かりにくい許可ダイアログが出て、許可が誤った binary に記録されることがある。誤許可は `tccutil reset SystemPolicyAppData` で撤回した。

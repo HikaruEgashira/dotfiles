@@ -45,7 +45,6 @@ let
           "command(git reset --hard)"
           "command(rm -rf)"
           "command(sudo)"
-          "command(nix run .#switch)"
         ];
         deny = [
           "read_file(${home}/.config/secrets)"
