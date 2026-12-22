@@ -21,6 +21,7 @@ permissions:
   contents: write
   actions: write
   issues: write
+  pull-requests: write
 
 jobs:
   update:
@@ -56,11 +57,13 @@ jobs:
         # runner は x86_64-linux だが dry-run は eval + cache 問い合わせだけなので darwin 閉包も判定できる
         timeout-minutes: 10
         run: nix run '.#substitutable-gate'
-      - name: Commit and push if flake.lock changed
+      - name: Open PR if flake.lock changed
+        # main の ruleset は署名済み commit と PR の CI を求める。dispatch した CI は必須 check に数えられず、git push の commit は無署名になる
         id: push
         if: ${{ !inputs.dry_run }}
         timeout-minutes: 5
         env:
+          GH_TOKEN: ${{ github.token }}
           LOCK_INPUT: ${{ inputs.lock_input }}
         run: |
           set -euo pipefail
@@ -69,21 +72,25 @@ jobs:
             echo "pushed=false" >>"$GITHUB_OUTPUT"
             exit 0
           fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add flake.lock
-          if [ -n "${LOCK_INPUT:-}" ]; then
-            git commit -m "chore: nix flake lock ${LOCK_INPUT}"
+          title="chore: nix flake update"
+          [ -z "${LOCK_INPUT:-}" ] || title="chore: nix flake lock $LOCK_INPUT"
+          bash scripts/signed-commit.sh flake-update "$title" flake.lock >"$RUNNER_TEMP/sha"
+          sha=$(cat "$RUNNER_TEMP/sha")
+          url=$(gh pr list --head flake-update --base main --state open --json url --jq '.[0].url // empty')
+          if [ -z "$url" ]; then
+            url=$(gh pr create --head flake-update --base main --title "$title" \
+              --body "flake-update.yml による bump。substitutable-gate は通過済み。bot の PR の CI は承認されるまで動かない。承認後に CI が緑になれば自動で merge される。")
           else
-            git commit -m "chore: nix flake update"
+            gh pr edit "$url" --title "$title"
           fi
-          sha=$(git rev-parse HEAD)
-          # main の ruleset は CI 緑の SHA しか受け付けないので、branch で CI を通してから fast-forward する
-          git push --force origin "HEAD:refs/heads/flake-update"
-          echo "pushed=true" >>"$GITHUB_OUTPUT"
-          echo "sha=$sha" >>"$GITHUB_OUTPUT"
+          gh pr merge "$url" --auto --squash
+          {
+            echo "pushed=true"
+            echo "sha=$sha"
+            echo "url=$url"
+          } >>"$GITHUB_OUTPUT"
       - name: Run CI for the pushed commit
-        # GITHUB_TOKEN の push は workflow を起動しないので、dispatch で明示的に回す
+        # PR の CI の承認を待たずに、bump が壊れているかどうかをこの workflow の結果にする
         if: steps.push.outputs.pushed == 'true'
         timeout-minutes: 50
         env:
@@ -101,12 +108,6 @@ jobs:
           done
           [ -n "$run_id" ] || { echo "CI run not found for $SHA" >&2; exit 1; }
           gh run watch "$run_id" --exit-status --interval 30
-      - name: Fast-forward main to the verified commit
-        if: steps.push.outputs.pushed == 'true'
-        timeout-minutes: 5
-        run: |
-          git push origin HEAD:main
-          git push origin --delete flake-update
       - name: Report the result on the Issue
         if: ${{ always() && inputs.issue_number }}
         timeout-minutes: 5
@@ -116,13 +117,13 @@ jobs:
           LOCK_INPUT: ${{ inputs.lock_input }}
           PUSHED: ${{ steps.push.outputs.pushed }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ steps.push.outputs.sha }}
+          PR_URL: ${{ steps.push.outputs.url }}
           STATUS: ${{ job.status }}
         run: |
           set -euo pipefail
           case "$ISSUE" in *[!0-9]*) echo "invalid issue number" >&2; exit 1 ;; esac
           if [ "$PUSHED" = "true" ]; then
-            result="flake.lock を更新して main に push した (CI 緑の後): $COMMIT_URL"
+            result="flake.lock の更新 PR を作った (CI: $STATUS): $PR_URL"
           else
             result="flake.lock の push なし (status: $STATUS)"
           fi

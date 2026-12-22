@@ -68,13 +68,15 @@ inputs を bump した lock が「ローカル source build 禁止」を守っ�
 
 allowlist は「cache に無いと分かっていて持っているもの」の台帳で、各行に理由と Issue を書く。
 
-| 実行場所                           | 対象                                             | 備考                                                                                                                |
-| ---------------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
-| 本機 `nix run .#update`            | darwin system + home activation (aarch64-darwin) | gate が落ちたら flake.lock は bump 済みのまま残る。`git checkout flake.lock` で戻すか、原因 package を 2.5 へ逃がす |
-| `flake-update.yml` (aarch64-linux) | 同じ 2 target                                    | dry-run は eval と cache 問い合わせだけなので runner の system に依存しない。落ちたら push せず workflow が赤になる |
-| `ci.yml`                           | 対象外                                           | PR では lock が変わらない。package 追加時の cache 有無は `nix run .#substitutable-gate` を手で回す                  |
+| 実行場所                           | 対象                                             | 備考                                                                                                                  |
+| ---------------------------------- | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
+| 本機 `nix run .#update`            | darwin system + home activation (aarch64-darwin) | gate が落ちたら flake.lock は bump 済みのまま残る。`git checkout flake.lock` で戻すか、原因 package を 2.5 へ逃がす   |
+| `flake-update.yml` (aarch64-linux) | 同じ 2 target                                    | dry-run は eval と cache 問い合わせだけなので runner の system に依存しない。落ちたら PR を作らず workflow が赤になる |
+| `ci.yml`                           | 対象外                                           | PR では lock が変わらない。package 追加時の cache 有無は `nix run .#substitutable-gate` を手で回す                    |
 
 `workflow_dispatch` の `dry_run=true` は bump と gate だけ走らせ push しない。gate 自体の動作確認に使う。
+
+gate を通った bump は、`flake-update` branch の PR になる。bot の PR の CI は承認されるまで動かない。Actions の画面で承認すると、CI が緑になった後に自動で merge される。main への直接 push は、署名と必須 check の ruleset に拒否される。
 
 ### 1.4 ms-a2 の gypxy hub を上げる (module: `modules/programs/gypxy.nix`)
 
