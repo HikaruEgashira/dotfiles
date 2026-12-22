@@ -157,12 +157,7 @@
         ];
       };
 
-      xdgConfigFor =
-        system:
-        let
-          hm = (mkHome system).config;
-        in
-        hm.xdg // { launchdAgents = hm.launchd.agents or { }; };
+      xdgConfigFor = system: (mkHome system).config.xdg;
 
       treefmtFor =
         system:
@@ -267,17 +262,21 @@
           type = "app";
           program = "${script}/bin/skills-audit";
         };
-      launchdKnownLabelsFor =
-        system:
+      launchdKnownLabels =
         let
-          lib = (pkgsFor system).lib;
-          hmLabels = lib.mapAttrsToList (_: a: a.config.Label) (
-            lib.filterAttrs (_: a: a.enable) (
-              (xdgConfigFor system).launchdAgents // mkStudioHome.config.launchd.agents
-            )
-          );
+          inherit (nixpkgs) lib;
+          labelsFor =
+            home:
+            lib.mapAttrsToList (_: a: a.config.Label) (
+              lib.filterAttrs (_: a: a.enable) home.config.launchd.agents
+            );
         in
-        hmLabels
+        lib.unique (
+          lib.concatMap labelsFor [
+            self.homeConfigurations.hikae
+            self.homeConfigurations."hikae@mac-studio"
+          ]
+        )
         ++ [
           "com.atlassian.twg.upkeep"
           "com.google.GoogleUpdater.wake"
@@ -293,11 +292,11 @@
           "us.zoom.updater.login.check"
         ];
       launchdAuditScriptFor =
-        system: labelsSystem:
+        system:
         let
           pkgs = pkgsFor system;
           lib = pkgs.lib;
-          known = lib.escapeShellArg (lib.concatStringsSep "\n" (launchdKnownLabelsFor labelsSystem));
+          known = lib.escapeShellArg (lib.concatStringsSep "\n" launchdKnownLabels);
         in
         pkgs.writeShellScriptBin "launchd-audit" ''
           set -eu
@@ -317,7 +316,7 @@
       launchdAuditAppFor =
         system:
         let
-          script = launchdAuditScriptFor system system;
+          script = launchdAuditScriptFor system;
         in
         {
           type = "app";
@@ -627,10 +626,10 @@
         let
           pkgs = pkgsFor system;
           lib = pkgs.lib;
-          labels = launchdKnownLabelsFor "aarch64-darwin";
+          labels = launchdKnownLabels;
           knownText = lib.concatStringsSep "\n" labels;
           known = lib.escapeShellArg knownText;
-          script = launchdAuditScriptFor system "aarch64-darwin";
+          script = launchdAuditScriptFor system;
           wrapper = script.text;
         in
         assert lib.elem "dev.egahika.ssh-agent" labels;
