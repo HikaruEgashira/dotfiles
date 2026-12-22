@@ -25,7 +25,7 @@ clean な `main` は `origin/main` と同じでも build を毎回実行し、�
 
 Codex・OpenCode は Aqua の local registry (`modules/programs/aqua/registry.yaml`) で版を pin する。上流の install script は使わない。install script は検証されていない shell を実行し、取得した binary も同じ配布元の checksum としか照合しないためである。Claude Code だけは例外で、自己更新の追従速度を優先して Aqua から外し、初回導入に限って install script を使う (後述)。
 
-pin する platform は `aqua.yaml` の `checksum.supported_envs` (darwin と linux/amd64 = NixOS-WSL) で、`scripts/aqua-provenance.sh` の `platforms` も同じ組を検証する。platform を足すときは両方と `registry.yaml` の `supported_envs` を揃える。
+pin する platform は `aqua.yaml` の `checksum.supported_envs` (darwin、linux/amd64 = NixOS-WSL、linux/arm64) と、`registry.yaml` の各 package の `supported_envs` の共通部分である。linux/arm64 を pin するのは gypxy だけで、他の package は `supported_envs` で darwin と linux/amd64 までに絞る。`scripts/aqua-provenance.sh` の `platforms` は、Codex・OpenCode の `supported_envs` と同じ組を検証する。この 2 つに platform を足すときは `platforms` と `registry.yaml` を揃える。`aqua update-checksum --prune` は共通部分に無い platform の checksum を消す。
 
 | CLI      | 配布物                                           | 来歴の根拠                                                  |
 | -------- | ------------------------------------------------ | ----------------------------------------------------------- |
@@ -34,7 +34,7 @@ pin する platform は `aqua.yaml` の `checksum.supported_envs` (darwin と li
 
 Aqua 自体は npm provenance を検証できない。そのため `scripts/aqua-provenance.sh` が来歴を検証し、検証済み artifact の sha256 と `aqua-checksums.json` の pin が一致することを CI で保証する。Aqua は install 時にその pin だけを照合する。
 
-更新は `.github/workflows/aqua-update.yml` が週次 (月曜) で行う。`scripts/aqua-bump.sh` が npm 公開から 3 日以上経った最新安定版へ `aqua.yaml` を上げて checksum を更新し、`scripts/aqua-provenance.sh` が通った場合だけ `bot/aqua-update` branch から PR を作る。PR には CI を dispatch し、CI の来歴検証が merge gate になる。手元へは Home Manager の activationPackage で反映する。手動で上げる場合も同じ script を使う。
+更新は `.github/workflows/aqua-update.yml` が週次 (月曜) で行う。`scripts/aqua-bump.sh` が npm 公開から 3 日以上経った最新安定版へ `aqua.yaml` を上げて checksum を更新し、`scripts/aqua-provenance.sh` が通った場合だけ `bot/aqua-update` branch から PR を作る。commit は `scripts/signed-commit.sh` で GitHub に署名させ、PR に auto-merge を付ける。bot の PR の CI は承認待ちで止まるので、PR の画面で承認する。承認後に必須 check (`validate` の来歴検証を含む) が通ると自動で merge される。workflow は承認を待たずに同じ commit の CI を dispatch して完了まで待ち、失敗すれば workflow も赤になる。dispatch した CI は必須 check に数えられない。手元へは Home Manager の activationPackage で反映する。手動で上げる場合も同じ script を使う。
 
 ```bash
 nix shell --inputs-from . nixpkgs#aqua nixpkgs#jq nixpkgs#curl --command bash scripts/aqua-bump.sh

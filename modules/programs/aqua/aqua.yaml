@@ -4,6 +4,7 @@ checksum:
   supported_envs:
     - darwin
     - linux/amd64
+    - linux/arm64
 registries:
   - name: local
     type: local
