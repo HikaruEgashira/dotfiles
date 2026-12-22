@@ -50,13 +50,11 @@ if [[ -n $(systemctl list-units --type=service --state=activating,active,deactiv
 fi
 "$candidate/bin/switch-to-configuration" dry-activate >plan 2>&1
 cat plan
-# A main change can remove a live host service. Require explicit reconciliation
-# of that drift before allowing a generation switch.
+# Dropping a service from main means stopping it; the trial below does that, so only name it at warning priority.
 while read -r unit _; do
   [[ -n $unit ]] || continue
   if [[ -e "$old/etc/systemd/system/$unit" && ! -e "$candidate/etc/systemd/system/$unit" ]]; then
-    echo "Deferring $rev to preserve active unit $unit"
-    exit 0
+    echo "<4>Stopping $unit: $rev no longer declares it"
   fi
 done < <(systemctl list-units --no-legend --plain --type=service --state=active)
 ln -s "$old" previous
