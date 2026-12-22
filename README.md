@@ -5,7 +5,7 @@ hikae's development environment, declared so that any machine can be rebuilt fro
 ## Intent
 
 - **Reproducible.** Every package, setting, and background service is declared in a Nix flake. A new or wiped machine reaches the same state from one command; nothing is configured by hand.
-- **Verifiable supply chain.** Software comes only from binary caches, checksummed releases, or signed upstream installers. Nothing is built from source locally, so what runs is what was reviewed.
+- **Verifiable supply chain.** Software comes from binary caches, checksummed releases, or signed upstream installers. Local source builds are limited to [documented exceptions](scripts/substitutable-gate-allow.txt).
 - **Gated distribution.** Fleet, isolated in its own AWS account, pushes only what passed CI and the owner approved.
 - **Least privilege by trust tier.** Machines, humans, AI agents, and AWS accounts each get only the access their role needs. A machine assumed compromised can never write to a trusted one. See the [threat model](docs/security/threat-model.md) and [policy diagram](docs/security/policy.png).
 - **No standing secrets.** Credentials are short-lived and brokered; secrets are encrypted at rest and handed only to the repository that needs them.

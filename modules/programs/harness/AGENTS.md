@@ -73,7 +73,7 @@ hikaevi は常時稼働のリモート担当 (Issue → Triage → Repo Assist �
 
 ## gypxy dogfooding
 
-- `https://github.com/gh-intel/` への git は gypxy (gh-intel/packages/gypxy) を経由する。hub は各端末の loopback `http://127.0.0.1:9300` で動き、token を他の端末に渡さない。gh は https 必須のため hub を経由せず github.com に直接繋ぐ
+- `https://github.com/gh-intel/` への git は gypxy (`gh-intel/gh-intel` の `packages/gypxy`) を経由する。hub は各端末の loopback `http://127.0.0.1:9300` で動き、token を他の端末に渡さない。gh は https 必須のため hub を経由せず github.com に直接繋ぐ
 - gh-intel の clone・fetch・push の失敗、遅延、不整合は gypxy のバグを疑う
 - ログを確認する: macOS は `~/Library/Logs/gypxy.log`、Linux は `journalctl --user -u gypxy`。どちらも `~/.local/state/gypxy/{audit,findings}.jsonl` と応答ヘッダ `X-GitHub-Proxy-Cache`
 - gypxy が原因なら gh-intel/gh-intel に再現手順とログを添えて Issue を起票する

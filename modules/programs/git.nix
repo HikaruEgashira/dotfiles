@@ -21,7 +21,7 @@ let
 
   preCommit = pkgs.writeShellScript "global-pre-commit" (builtins.readFile ./git/pre-commit.sh);
 
-  # ghtkn (modules/programs/ghtkn.nix) が keychain に持つ 8h の user access token を返す
+  # ghtkn (modules/programs/ghtkn.nix) の agent backend が保持する 8h の user access token を返す
   # pin 中の nixpkgs に ghtkn が無い間は gh の credential helper で eval を通す
   ghCredentialHelper =
     if pkgs ? ghtkn then

@@ -894,7 +894,7 @@
             (pkgsFor "x86_64-linux").runCommand "wsl-eval" { } "touch $out"
           );
         };
-        # ローカルの `nix flake check` でも guard を走らせる (CI は aarch64-linux 側を回す)
+        # ローカルの `nix flake check` でも guard を走らせる (CI は x86_64-linux 側を回す)
         aarch64-darwin = {
           launchd-audit = launchdAuditCheckFor "aarch64-darwin";
           skills-audit = skillsAuditCheckFor "aarch64-darwin";

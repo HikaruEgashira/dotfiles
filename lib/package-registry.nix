@@ -28,7 +28,7 @@ let
       null;
 
   # gh を ghtkn 経由で起動する。GitHub CLI の OAuth token (長期、rate limit を共有) を端末に置かず、
-  # ghtkn が keychain に保持する 8h の user access token を GH_TOKEN として渡す。
+  # ghtkn の agent backend が保持する 8h の user access token を GH_TOKEN として渡す。
   # GH_TOKEN / GITHUB_TOKEN が既にある場合 (CI、ghtkn exec の内側、明示指定) はそのまま通す。
   # pin 中の nixpkgs に ghtkn が無い間は素の gh に戻して eval を壊さない (flake.lock は週次更新)。
   hasGhtkn = pkgs ? ghtkn;
@@ -598,7 +598,7 @@ let
     })
   ];
 
-  # CI evaluates on aarch64-linux; entries here must not leak into `cross`
+  # CI evaluates on x86_64-linux; entries here must not leak into `cross`
   darwinOnly = lib.optionals isDarwin [
     (mkEntry {
       pkg = pkgs.age-plugin-se;

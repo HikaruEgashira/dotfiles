@@ -17,7 +17,7 @@ Nix flake + nix-darwin + home-manager で aarch64-darwin の環境を宣言管�
 | 端末の信頼区分と脅威モデル | `docs/security/threat-model.md`。ms-a2 (認証情報なし) から高区分への書き込み経路を作らない |
 | 端末管理 (Fleet、dotfiles の配布、MDM profile) | `scripts/fleet-controller.py` (`docs/fleet.md`、server は AWS) |
 | 運用手順 | `docs/operations.md` / `docs/launchd.md` / `docs/fleet.md` |
-| 設計 / ADR | `docs/ideation/`, `docs/solutions/` |
+| 設計 | `docs/solutions/`, `docs/security/` |
 
 ## コマンド
 

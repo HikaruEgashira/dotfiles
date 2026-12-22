@@ -7,31 +7,21 @@
 - 署名鍵は端末ごとに発行し、秘密鍵を端末間でコピーしない。
 - 端末に紐づく保管 (macOS の Secure Enclave、Linux の TPM) が使える端末では、それを優先する (#431)。使えない端末では、operations.md の「署名鍵の再生成」の手順で、その端末の中に鍵を作る。
 - リポジトリ、Nix store、チャット、Issue に秘密鍵や秘密の値を書かない。
-- 公開鍵だけを `modules/programs/git.nix` と GitHub (Signing Key 種別) に登録する。
+- git commit 署名用の公開鍵だけを `modules/programs/git.nix` と GitHub (Signing Key 種別) に登録する。
 
-## macOS 端末 (Secure Enclave)
+## macOS 端末
 
-macOS の鍵は Secure Enclave に作る。対象は次の 2 種類である。
+| 用途                    | 現在の方式                                                                  | 参照先                                                              |
+| ----------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| git commit 署名         | Ed25519 鍵 `~/.ssh/id_ed25519_sign` と署名専用の `ssh-sign-agent`           | `modules/programs/ssh.nix`、`modules/programs/git.nix`              |
+| dotfiles の来歴への署名 | MacBook Air の Secretive で管理する Secure Enclave 鍵 `dotfiles-provenance` | [operations.md](../operations.md) の来歴検証手順                    |
+| ファイルの暗号化        | `age-plugin-se` の Secure Enclave 鍵                                        | [age-secure-enclave.md](../solutions/secrets/age-secure-enclave.md) |
 
-| 用途             | 方式                           |
-| ---------------- | ------------------------------ |
-| git commit 署名  | `ecdsa-sk` 鍵 + `ssh-keychain` |
-| ファイルの暗号化 | `age-plugin-se`                |
+git commit の署名鍵は [operations.md](../operations.md) の「署名鍵の再生成」に従って端末内に作る。nixpkgs の OpenSSH では Apple 版 ssh 専用の Secure Enclave middleware を使えない (§3.1.1)。
 
-### 鍵生成は対話 session で行う
+### 認証 UI を求める鍵の生成
 
-認証 UI を求める Secure Enclave の鍵は、対話 session (ログイン済みの GUI session 上の Terminal など) で作る。作成時に Touch ID またはパスワードの認証 UI を要求するためである。
-
-非対話 session (ssh 経由、launchd ジョブ、CI、エージェントの sandbox) で鍵生成を実行すると、認証 UI を出せず `errSecInteractionNotAllowed` で失敗する。この失敗は権限や設定の誤りではなく仕様である。認証 UI を求めない鍵には当てはまらない。
-
-手順は次のとおりである。
-
-1. 端末の GUI session にログインし、Terminal を開く。ssh 越しに実行しない。
-2. `ssh-keychain` で `ecdsa-sk` 鍵を、`age-plugin-se` で age 鍵をそれぞれ生成する。認証 UI が出たら Touch ID またはパスワードで承認する。
-3. 公開鍵だけを控える。秘密鍵は Secure Enclave から取り出せないため、バックアップしない。
-4. 公開鍵を GitHub に Signing Key 種別で登録し、`modules/programs/git.nix` に足す。
-
-生成した鍵の利用 (署名・復号) は、鍵ごとに認証を求める設定にしてよい。署名のたびに認証を求める運用は [operations.md](../operations.md) の Secretive の項と同じ考え方である。
+認証 UI を求める Secure Enclave 鍵はログイン済みの GUI session で作成する。非対話 session では認証画面を表示できず、`errSecInteractionNotAllowed` で失敗する。来歴署名用の鍵は Secretive の Require Authentication を有効にし、署名ごとに Touch ID で承認する。`age-se.txt` が参照する鍵の access control は `none` である。
 
 ## Linux 端末 (TPM)
 
