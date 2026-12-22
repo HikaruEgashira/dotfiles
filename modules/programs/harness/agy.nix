@@ -70,12 +70,14 @@ lib.mkMerge [
       $DRY_RUN_CMD mkdir -p "$dir"
       [ -s "$f" ] || echo '{}' > "$f"
       tmp="$(mktemp)"
+      # #513 retired this managed ask rule, but it may remain in settings written by earlier activations.
       if ${pkgs.jq}/bin/jq -s '
         .[0] as $live | .[1] as $m
         | ($live * ($m | del(.permissions)))
         | .permissions = (reduce ("allow","ask","deny") as $k
             (($live.permissions // {});
              .[$k] = ((($live.permissions[$k] // []) + $m.permissions[$k]) | unique)))
+        | .permissions.ask -= ["command(nix run .#switch)"]
       ' "$f" ${managed} > "$tmp"; then
         $DRY_RUN_CMD mv "$tmp" "$f"
       else
