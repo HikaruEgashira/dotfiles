@@ -4,12 +4,9 @@
 # 週次・年齢ベースの掃除は増加に追従しない (週 5GB 増えて 3GB しか消えない)。トリガを
 # 空き率に置き、回収できる段を順に試して目標に届いた時点で止める。
 # 各段の「失うもの」:
-#   1-2 nix    : 古い generation と未参照 path、重複内容。再ビルドで戻る
+#   1-2 nix    : generation を残し、未参照 path と重複内容を回収する
 #   3   cache  : 再取得できるキャッシュ
-#   4   codex  : current 以外の Codex CLI release。auto-update が戻す
-#   4b  artex  : deploy 世代 (backups/ deploy-staging/) の新しい ARTEX_KEEP 個以外。直前世代へ戻せれば足りる
-#   5   trash  : 7 日以上放置されたゴミ箱
-#   6   podman : 未使用 image/container、--podman-machine で明示した停止済み VM
+#   4-6       : Codex 旧版、ARTEX、ゴミ箱、Podman は候補だけ報告する
 # 空き率に関係なく毎回やること:
 #   tombstone  : 旧パスの再取得可能なキャッシュを消し、残りは報告する
 #   sizes      : アプリデータの大きさを週次で記録し、前回比の増加を出す
@@ -22,15 +19,19 @@ CACHE_AGE_DAYS=30
 TRASH_AGE_DAYS=7
 ARCHIVE_BUCKET=${ARCHIVE_BUCKET:-hikae-archive-951872725222}
 PODMAN_MACHINE=
+EMPTY_TRASH=0
+PODMAN_PRUNE=0
 ARCHIVE_PATH=
 DRY_RUN=0
 
 usage() {
   cat >&2 <<USAGE
 usage: disk-maintenance.sh [-n|--dry-run] [--days N] [--target PCT] [--podman-machine NAME]
-       disk-maintenance.sh [-n|--dry-run] --archive PATH
-  --days N             キャッシュと nix generation の保持日数 (既定 30)
+       disk-maintenance.sh [-n|--dry-run] (--archive PATH | --podman-prune | --empty-trash)
+  --days N             キャッシュの保持日数 (既定 30)
   --target PCT         目標空き率 % (既定 10、環境変数 TARGET_PCT)
+  --empty-trash        ゴミ箱に移してから 7 日以上の項目を削除する
+  --podman-prune       停止済みコンテナを含む podman system prune を対話実行する
   --podman-machine N   指定した停止済み podman VM を削除して回収する
   --archive PATH       HOME 配下の PATH を s3://$ARCHIVE_BUCKET へ退避し、検証後にローカルを消す (環境変数 ARCHIVE_BUCKET)
 USAGE
@@ -48,12 +49,15 @@ while [ $# -gt 0 ]; do
     TARGET_PCT="$2"
     shift
     ;;
+  --empty-trash) EMPTY_TRASH=1 ;;
+  --podman-prune) PODMAN_PRUNE=1 ;;
   --podman-machine)
+    [[ $2 =~ ^[[:alnum:]][[:alnum:]_.-]*$ ]] || usage 1
     PODMAN_MACHINE="$2"
     shift
     ;;
   --archive)
-    ARCHIVE_PATH="$2"
+    ARCHIVE_PATH=${2:?archive path is empty}
     shift
     ;;
   -h | --help) usage ;;
@@ -64,6 +68,8 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+
+if ((EMPTY_TRASH + PODMAN_PRUNE + (${#ARCHIVE_PATH} > 0) + (${#PODMAN_MACHINE} > 0) > 1)); then usage 1; fi
 
 for n in "$CACHE_AGE_DAYS" "$TARGET_PCT"; do
   case "$n" in
@@ -85,15 +91,7 @@ CACHES=(
   "$HOME/Library/Caches/bun"
   "$HOME/Library/Caches/node-gyp"
   "$HOME/Library/Caches/com.openai.codex/org.sparkle-project.Sparkle"
-  "$HOME/.local/share/artex/import" # 取り込み済みの残骸。元データから再取り込みできる
 )
-
-# artex/ (server の data dir) と pg/ は消さない。世代 dir だけ新しい順に残す
-ARTEX_GENERATION_DIRS=(
-  "$HOME/.local/share/artex/backups"
-  "$HOME/.local/share/artex/deploy-staging"
-)
-ARTEX_KEEP=2
 
 SIZES_TSV=$HOME/.local/state/disk-maintenance/sizes.tsv
 SIZES_INTERVAL_DAYS=7
@@ -134,16 +132,21 @@ run() {
   "$@"
 }
 
-remove_legacy_cache() {
+real_home_dir() {
   local path=$1 parent=$1
-  [ -d "$path" ] || return 0
+  [ -d "$path" ] || return 1
   while [ "$parent" != "$HOME" ]; do
     if [ -L "$parent" ]; then
       echo "==> 保留: $path (symlink: $parent)"
-      return 0
+      return 1
     fi
     parent=${parent%/*}
   done
+}
+
+remove_legacy_cache() {
+  local path=$1
+  real_home_dir "$path" || return 0
   echo "==> tombstone: $path"
   # Go の読み取り専用ディレクトリだけ書き込み可能にし、リンク先や共有ファイルの権限は変えない。
   if [ "$path" = "$HOME/go/pkg/mod" ]; then
@@ -158,7 +161,8 @@ step_tombstones() {
   remove_legacy_cache "$HOME/Library/pnpm/store"
   remove_legacy_cache "$HOME/.cache/mise"
   while IFS= read -r -d '' path; do
-    remove_legacy_cache "$path"
+    # リポジトリ内の同名ディレクトリはソースや未追跡ファイルを含み得る。
+    echo "==> 保留: $path (pnpm store 候補)"
   done < <(pnpm_fallback_stores)
   for path in "$HOME/go" "$HOME/Library/pnpm" "$HOME/.local/share/mise" "$HOME/.config/mise" "$HOME/.local/state/mise" "$HOME/.cache/mise"; do
     [ -e "$path" ] || [ -L "$path" ] || continue
@@ -198,8 +202,8 @@ record_sizes() {
 
 step_nix_gc() {
   command -v nix-collect-garbage >/dev/null || return 0
-  echo "==> nix: ${CACHE_AGE_DAYS}d より古い generation と未参照 path の回収"
-  run nix-collect-garbage --delete-older-than "${CACHE_AGE_DAYS}d"
+  echo "==> nix: generation を残して未参照 path を回収"
+  run nix-collect-garbage
 }
 
 step_nix_optimise() {
@@ -208,9 +212,9 @@ step_nix_optimise() {
   run nix store optimise
 }
 
-prune() { # dir age_days
+prune() {
   local dir=$1 n
-  [ -d "$dir" ] || return 0
+  real_home_dir "$dir" || return 0
   if [ "$DRY_RUN" -eq 1 ]; then
     n=$(find "$dir" -type f -mtime "+$CACHE_AGE_DAYS" 2>/dev/null | wc -l | tr -d ' ')
     [ "$n" -gt 0 ] && echo "  [dry-run] $dir ($n files)"
@@ -226,7 +230,7 @@ step_caches() {
   echo "==> cache: ${CACHE_AGE_DAYS}d 触られていないファイル"
   local dir uv_cache=$HOME/.cache/uv
   for dir in "${CACHES[@]}"; do prune "$dir"; done
-  if [ -d "$uv_cache" ] && [ ! -L "$uv_cache" ] && command -v uv >/dev/null; then
+  if real_home_dir "$uv_cache" && command -v uv >/dev/null; then
     echo "==> uv: 未参照のキャッシュを回収"
     run uv cache prune --offline --no-config --cache-dir "$uv_cache" || echo "uv prune failed: $uv_cache" >&2
   fi
@@ -234,35 +238,27 @@ step_caches() {
 
 step_codex_releases() {
   local dir=$HOME/.codex/packages/standalone current rel
-  [ -L "$dir/current" ] || return 0
+  real_home_dir "$dir/releases" && [ -L "$dir/current" ] || return 0
   echo "==> codex: current 以外の standalone release"
   current=$(readlink "$dir/current")
   case "$current" in
   /*) ;;
   *) current="$dir/$current" ;;
   esac
-  current=$(cd "$current" && pwd -P)
+  current=$(cd "$current" && pwd -P) || return 0
+  [ "${current%/*}" = "$(cd "$dir/releases" && pwd -P)" ] || return 0
   for rel in "$dir"/releases/*; do
-    [ -d "$rel" ] || continue
-    [ "$(cd "$rel" && pwd -P)" != "$current" ] || continue
-    run rm -rf "$rel"
+    real_home_dir "$rel" || continue
+    [ "${rel##*/}" != "${current##*/}" ] || continue
+    echo "  回収候補: $rel (Codex 旧版)"
   done
 }
 
-step_artex_generations() {
-  local dir gen n
-  echo "==> artex: 新しい ${ARTEX_KEEP} 世代以外の deploy 残骸"
-  for dir in "${ARTEX_GENERATION_DIRS[@]}"; do
-    [ -d "$dir" ] || continue
-    n=0
-    # mtime 降順 (ls -t は BSD / GNU 共通)。世代 dir 名は commit hash / 日時で空白を含まず、ls の word split で足りる
-    # shellcheck disable=SC2045
-    for gen in $(ls -1dt "$dir"/*/ 2>/dev/null); do
-      gen=${gen%/}
-      n=$((n + 1))
-      [ "$n" -gt "$ARTEX_KEEP" ] || continue
-      run rm -rf "$gen"
-    done
+step_artex() {
+  local dir
+  for dir in "$HOME/.local/share/artex/"{import,backups,deploy-staging}; do
+    real_home_dir "$dir" || continue
+    echo "  [archive candidate] $dir — --archive PATH"
   done
 }
 
@@ -301,12 +297,14 @@ step_trash() {
     added=$(trash_added_at "$item") || continue
     [[ $added =~ ^[1-9][0-9]{0,9}$ ]] && [ "$added" -le "$cutoff" ] || continue
     count=$((count + 1))
-    if [ "$DRY_RUN" -eq 0 ]; then
+    if [ "$EMPTY_TRASH" -eq 1 ] && [ "$DRY_RUN" -eq 0 ]; then
       rm -rf -- "$item" || echo "trash: 削除失敗: $item" >&2
     fi
   done < <(find "$trash" -mindepth 1 -maxdepth 1 \( -type d -o \( -type f -links 1 \) \) -print0 2>/dev/null)
   if [ "$DRY_RUN" -eq 1 ]; then
     echo "  [dry-run] ~/.Trash ($count items)"
+  elif [ "$EMPTY_TRASH" -eq 0 ] && [ "$count" -gt 0 ]; then
+    echo "  回収候補: ~/.Trash ($count items) — --empty-trash"
   fi
 }
 
@@ -322,9 +320,10 @@ step_podman() {
     echo "==> podman: stopped machine $PODMAN_MACHINE を削除 (VM 内のデータも失われる)"
     run podman machine rm --force "$PODMAN_MACHINE"
   fi
-  echo "==> podman: 未使用 image / 停止 container"
-  # machine が停止中は socket に繋がらないので prune の失敗で止めない
-  run podman system prune -f || echo "podman: 接続できないので system prune を飛ばす" >&2
+  # dangling でもローカルでのみビルドした image がある。
+  echo "==> podman: 回収候補 (手動: --podman-prune)"
+  podman images --filter dangling=true --format '  image {{.ID}}' || echo "podman: image 一覧を取得できない" >&2
+  podman ps -a --filter status=exited --filter status=created --format '  container {{.Names}} ({{.Status}})' || echo "podman: container 一覧を取得できない" >&2
   while IFS='|' read -r name last disk; do
     name=${name%\*}
     [ -n "$name" ] && [ "$name" != "$PODMAN_MACHINE" ] || continue
@@ -334,23 +333,28 @@ step_podman() {
   done < <(podman machine list --format '{{.Name}}|{{.LastUp}}|{{.DiskSize}}' 2>/dev/null)
 }
 
+pack_directory() {
+  tar -cf - -C "${1%/*}" -- "${1##*/}" | zstd -qc
+}
+
 archive() { # path
-  local src=$1 key payload tmp='' size sha remote
-  [ -e "$src" ] || {
-    echo "存在しない: $src" >&2
+  local src=$1 key payload size sha remote home parent actual
+  while [[ $src == */ && $src != / ]]; do src=${src%/}; done
+  if [[ $src == *$'\n'* || -L $src || ! (-f $src || -d $src) ]]; then
+    echo "通常ファイルまたはディレクトリを指定: $src" >&2
     exit 1
-  }
-  src=$(cd "$(dirname "$src")" && pwd)/$(basename "$src")
-  # key を HOME 相対にするため HOME 外は受けない
-  case "$src" in "$HOME"/*) ;; *)
+  fi
+  home=$(cd -P -- "$HOME" && pwd -P)
+  parent=$(cd -P -- "$(dirname -- "$src")" && pwd -P)
+  src=$parent/${src##*/}
+  if [[ $src != "$home"/* || $src == */. || $src == */.. || $src == */ ]]; then
     echo "HOME 配下のみ退避できる: $src" >&2
     exit 1
-    ;;
-  esac
-  key=$(hostname -s | tr "[:upper:]" "[:lower:]")/${src#"$HOME"/}
+  fi
+  key=$(hostname -s | tr "[:upper:]" "[:lower:]")/${src#"$home"/}
   [ -d "$src" ] && key=$key.tar.zst
   if [ "$DRY_RUN" -eq 1 ]; then
-    echo "  [dry-run] $src ($(du -sh "$src" | cut -f1)) -> s3://$ARCHIVE_BUCKET/$key"
+    echo "  [dry-run] $1 ($(du -sh "$src" | cut -f1)) -> s3://$ARCHIVE_BUCKET/$key"
     return 0
   fi
   command -v aws >/dev/null || {
@@ -362,15 +366,17 @@ archive() { # path
     exit 1
   }
   if [ -d "$src" ]; then
-    tmp=$(mktemp -d)
-    payload=$tmp/$(basename "$src").tar.zst
+    archive_tmp=$(mktemp)
+    trap 'rm -f -- "$archive_tmp"' EXIT
+    payload=$archive_tmp
     echo "==> tar: $src"
-    tar --zstd -cf "$payload" -C "$(dirname "$src")" "$(basename "$src")"
+    pack_directory "$src" >"$payload"
+    zstd -dc "$payload" | tar -tf - >/dev/null
   else
     payload=$src
   fi
   size=$(wc -c <"$payload" | tr -d ' ')
-  sha=$(shasum -a 256 "$payload" | cut -d' ' -f1)
+  sha=$(shasum -a 256 <"$payload" | cut -d' ' -f1)
   echo "==> upload: s3://$ARCHIVE_BUCKET/$key ($((size / 1048576))MiB, sha256 $sha)"
   aws s3 cp "$payload" "s3://$ARCHIVE_BUCKET/$key" --storage-class GLACIER_IR --metadata "sha256=$sha"
   remote=$(aws s3api head-object --bucket "$ARCHIVE_BUCKET" --key "$key" --query '[ContentLength, Metadata.sha256]' --output text)
@@ -378,8 +384,29 @@ archive() { # path
     echo "検証失敗 (ローカルは残す): local=$size $sha remote=$remote" >&2
     exit 1
   }
-  rm -rf "$src"
-  [ -z "$tmp" ] || rm -rf "$tmp"
+  # metadata は送信者の自己申告なので、保存された内容と転送後の元データも照合する。
+  actual=$(aws s3 cp "s3://$ARCHIVE_BUCKET/$key" - | shasum -a 256 | cut -d' ' -f1)
+  [ "$actual" = "$sha" ] || {
+    echo "S3 本体の検証失敗: $src" >&2
+    exit 1
+  }
+  [ ! -L "$src" ] || exit 1
+  if [ "$payload" = "$src" ]; then
+    [ -f "$src" ] || exit 1
+    actual=$(shasum -a 256 <"$src" | cut -d' ' -f1)
+  else
+    [ -d "$src" ] || exit 1
+    actual=$(pack_directory "$src" | shasum -a 256 | cut -d' ' -f1)
+  fi
+  [ "$actual" = "$sha" ] || {
+    echo "退避中に変更されたため残す: $src" >&2
+    exit 1
+  }
+  if [ "$payload" = "$src" ]; then
+    rm -f -- "$src"
+  else
+    rm -rf -- "$src"
+  fi
   echo "==> archived: $src -> s3://$ARCHIVE_BUCKET/$key"
 }
 
@@ -412,6 +439,14 @@ report_ghq_candidates() {
   fi
 }
 
+if [ "$PODMAN_PRUNE" -eq 1 ]; then
+  run podman system prune
+  exit 0
+fi
+if [ "$EMPTY_TRASH" -eq 1 ]; then
+  step_trash
+  exit 0
+fi
 if [ -n "$ARCHIVE_PATH" ]; then
   archive "$ARCHIVE_PATH"
   exit 0
@@ -431,7 +466,7 @@ if [ "$free_pct" -ge "$TARGET_PCT" ]; then
   exit 0
 fi
 
-for step in nix_gc nix_optimise caches codex_releases artex_generations trash podman; do
+for step in nix_gc nix_optimise caches codex_releases artex trash podman; do
   [ "$free_pct" -lt "$TARGET_PCT" ] || break
   before=$available_mib
   "step_$step"

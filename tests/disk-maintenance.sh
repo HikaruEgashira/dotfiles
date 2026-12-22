@@ -20,6 +20,9 @@ mkdir -p "$releases/old" "$releases/current" "$codex_workspaces/2000-01-01" "$co
 ln -s releases/current "$HOME/.codex/packages/standalone/current"
 touch -t 202001010000 "$HOME/.cache/npm/old.tgz" "$HOME/Library/Caches/pip/old.whl"
 mkdir -p "$HOME/.cache/uv"
+mkdir -p "$tmp/redirected-cache/node-gyp"
+touch -t 202001010000 "$tmp/redirected-cache/node-gyp/unique"
+ln -s "$tmp/redirected-cache/node-gyp" "$HOME/Library/Caches/node-gyp"
 touch -t 202001010000 "$HOME/.cache/uv/in-use"
 echo fresh >"$HOME/.cache/npm/fresh.tgz"
 artex="$HOME/.local/share/artex"
@@ -40,7 +43,7 @@ sizes="$HOME/.local/state/disk-maintenance/sizes.tsv"
 mkdir -p "$tmp/bin"
 cat >"$tmp/bin/nix-collect-garbage" <<'EOF'
 #!/bin/sh
-printf '%s\n' "$*" >>"$DISK_MAINT_TEST_GC_LOG"
+printf 'gc %s\n' "$*" >>"$DISK_MAINT_TEST_GC_LOG"
 EOF
 cat >"$tmp/bin/nix" <<'EOF'
 #!/bin/sh
@@ -50,6 +53,8 @@ cat >"$tmp/bin/podman" <<'EOF'
 #!/bin/sh
 printf '%s\n' "$*" >>"$DISK_MAINT_TEST_PODMAN_LOG"
 case "$1 $2" in
+  'images --filter') echo 'image local-only' ;;
+  'ps -a') echo 'container stopped-work' ;;
   'machine list') printf '%s\n' 'old*|2000-01-01|12GB' 'live|2000-01-01|8GB' 'unknown|never|4GB' ;;
   'machine inspect')
     case "$5" in
@@ -97,7 +102,7 @@ EOF
 chmod +x "$tmp/bin/df"
 for sample in below apfs; do
   out=$(DISK_FIXTURE=$sample DISK_MAINT_TEST_PODMAN_LOG="$tmp/boundary-podman.log" bash "$script" --dry-run) && fail "空き 9.99% で回収を開始しなかった"
-  grep -q 'nix: 30d' <<<"$out" || fail "空き 9.99% で nix GC の段に入っていない"
+  grep -q 'nix: generation' <<<"$out" || fail "空き 9.99% で nix GC の段に入っていない"
 done
 out=$(DISK_FIXTURE=on-target bash "$script" --dry-run)
 grep -q '空き率が目標以上' <<<"$out" || fail "空き 10% で回収を開始した"
@@ -122,8 +127,8 @@ done
 mkdir -p "$repo/"$'line\nbreak/.pnpm-store' "$repo/line"
 out=$(TARGET_PCT=0 bash "$script" --dry-run)
 [ -e "$HOME/go/pkg/mod/example/dep" ] || fail "dry-run が Go module を消した"
-grep -Fq "tombstone: $repo/.pnpm-store" <<<"$out" || fail "repo 直下の .pnpm-store を tombstone にしない"
-grep -Fq "tombstone: $HOME/ghq/.pnpm-store" <<<"$out" || fail "ghq 直下の .pnpm-store を tombstone にしない"
+grep -Fq "保留: $repo/.pnpm-store" <<<"$out" || fail "repo の store 候補を表示しない"
+grep -Fq "保留: $HOME/ghq/.pnpm-store" <<<"$out" || fail "ghq の store 候補を表示しない"
 [ -d "$repo/.pnpm-store" ] || fail "dry-run が .pnpm-store を消した"
 [ ! -e "$sizes" ] || fail "dry-run が sizes.tsv に書いた"
 grep -q '^==> sizes: ' <<<"$out" || fail "size 記録を表示しない"
@@ -134,9 +139,9 @@ grep -q '空き率が目標以上なので何もしない' <<<"$out" || fail "�
 [ ! -e "$DISK_MAINT_TEST_GC_LOG" ] || fail "目標以上で nix GC が走った"
 [ ! -e "$DISK_MAINT_TEST_PODMAN_LOG" ] || fail "目標以上で podman を触った"
 [ "$(tail -n 1 "$GHQ_CLEAN_TEST_LOG")" = "--dry-run" ] || fail "clone inventory をdry-runで呼んでいない"
-[ ! -e "$repo/.pnpm-store" ] || fail "repo 直下の .pnpm-store が残っている"
-[ ! -e "$HOME/ghq/.pnpm-store" ] || fail "ghq 直下の .pnpm-store が残っている"
-[ -d "$repo/line" ] && [ ! -d "$repo/"$'line\nbreak/.pnpm-store' ] || fail "改行を含むパスを誤って分割した"
+[ -d "$repo/.pnpm-store" ] || fail "repo の同名ディレクトリを削除した"
+[ -d "$HOME/ghq/.pnpm-store" ] || fail "ghq の同名ディレクトリを削除した"
+[ -d "$repo/line" ] && [ -d "$repo/"$'line\nbreak/.pnpm-store' ] || fail "改行を含むパスを誤って分割した"
 for path in go/pkg/mod Library/pnpm/store .cache/mise; do
   [ ! -e "$HOME/$path" ] || fail "旧キャッシュが残った: $path"
 done
@@ -188,17 +193,18 @@ uv_args="cache prune --offline --no-config --cache-dir $HOME/.cache/uv"
 grep -Fq "[dry-run] uv $uv_args" <<<"$out" || fail "uv の専用 prune を提示しない"
 [ ! -e "$DISK_MAINT_TEST_UV_LOG" ] || fail "目標以上または dry-run で uv を実行した"
 [ -e "$HOME/.cache/npm/old.tgz" ] || fail "dry-run が古いファイルを削除した"
-grep -q "nix: 30d より古い generation と未参照 path の回収" <<<"$out" || fail "nix GC の見出しが無い"
-grep -q '\[dry-run\] nix-collect-garbage --delete-older-than 30d' <<<"$out" || fail "dry-run が nix GC を表示していない"
+grep -q "nix: generation を残して未参照 path を回収" <<<"$out" || fail "nix GC の見出しが無い"
+grep -q '\[dry-run\] nix-collect-garbage$' <<<"$out" || fail "dry-run が nix GC を表示していない"
 [ -d "$releases/current" ] || fail "current release が dry-run で維持されていない"
-grep -Fq "[dry-run] rm -rf $releases/old" <<<"$out" || fail "古い Codex release を dry-run が提示しない"
-grep -Fq "[dry-run] rm -rf $releases/current" <<<"$out" && fail "current Codex release が dry-run の削除候補になった"
+grep -Fq "回収候補: $releases/old" <<<"$out" || fail "古い Codex release を dry-run が提示しない"
+grep -Fq "回収候補: $releases/current" <<<"$out" && fail "current Codex release が dry-run の削除候補になった"
 [ ! -e "$DISK_MAINT_TEST_GC_LOG" ] || fail "dry-run が nix-collect-garbage を実行した"
-grep -Fq "[dry-run] $artex/import (1 files)" <<<"$out" || fail "古い artex import を dry-run が提示しない"
-grep -Fq "[dry-run] rm -rf $artex/backups/deploy-a" <<<"$out" || fail "古い artex 世代を dry-run が提示しない"
-grep -Fq "[dry-run] rm -rf $artex/backups/deploy-c" <<<"$out" && fail "新しい artex 世代が削除候補になった"
-grep -Fq '[dry-run] podman system prune -f' <<<"$out" || fail "dry-run が podman system prune を提示しない"
-grep -Eq '^(system prune|machine rm)' "$DISK_MAINT_TEST_PODMAN_LOG" && fail "dry-run が podman の削除を実行した"
+for dir in import backups deploy-staging; do
+  grep -Fq "[archive candidate] $artex/$dir" <<<"$out" || fail "artex $dir の退避候補がない"
+done
+grep -Fq 'image local-only' <<<"$out" || fail "dangling image 候補がない"
+grep -Fq 'container stopped-work' <<<"$out" || fail "停止済み container 候補がない"
+grep -Eq 'prune|machine rm' "$DISK_MAINT_TEST_PODMAN_LOG" && fail "dry-run が podman の削除を実行した"
 grep -Fq "$repo/packages/web/.local" <<<"$(TARGET_PCT=100 bash "$script" --dry-run 2>&1 >/dev/null)" || fail "packages/*/.local を候補として報告しない"
 
 # 実削除は 30 日より古いファイルだけ
@@ -206,20 +212,21 @@ TARGET_PCT=100 bash "$script" >"$tmp/run.log" && fail "目標未達で 0 終了�
 [ "$(cat "$DISK_MAINT_TEST_UV_LOG")" = "$uv_args" ] || fail "uv を既存 cache に対して正しい引数で 1 回だけ実行していない"
 [ -e "$HOME/.cache/uv/in-use" ] || fail "uv のキャッシュを汎用 find で削除した"
 [ ! -e "$HOME/.cache/npm/old.tgz" ] || fail "古いキャッシュが残っている"
-[ ! -e "$artex/import/old.tar.zst" ] || fail "古い artex import が残っている"
+[ "$(cat "$artex/import/old.tar.zst")" = old ] || fail "古い artex import が消えた"
 [ -e "$artex/import/fresh.tar.zst" ] || fail "新しい artex import が消えた"
 [ -e "$artex/pg/base" ] || fail "artex pg を削除した"
-[ ! -e "$artex/backups/deploy-a" ] || fail "古い artex 世代が残っている"
+[ -d "$artex/backups/deploy-a" ] || fail "古い artex 世代が消えた"
 [ -d "$artex/backups/deploy-b" ] && [ -d "$artex/backups/deploy-c" ] || fail "新しい artex 世代を消した"
 [ -d "$artex/deploy-staging/c1" ] || fail "KEEP 以内の deploy-staging を消した"
-grep -qx 'system prune -f' "$DISK_MAINT_TEST_PODMAN_LOG" || fail "podman system prune が実行されていない"
+grep -q 'prune' "$DISK_MAINT_TEST_PODMAN_LOG" && fail "定期処理で podman prune を実行した"
 grep -q 'machine rm' "$DISK_MAINT_TEST_PODMAN_LOG" && fail "--podman-machine 無しで machine を削除した"
 [ ! -e "$HOME/Library/Caches/pip/old.whl" ] || fail "古い pip キャッシュが残っている"
+[ -f "$tmp/redirected-cache/node-gyp/unique" ] || fail "cache のリンク先を削除した"
 [ -e "$HOME/.cache/npm/fresh.tgz" ] || fail "新しいキャッシュが消えた"
-[ ! -e "$releases/old" ] || fail "古い Codex release が消えていない"
+[ -d "$releases/old" ] || fail "古い Codex release を再取得確認なしで消した"
 [ -d "$releases/current" ] || fail "current Codex release が削除された"
 [ "$(readlink "$HOME/.codex/packages/standalone/current")" = "releases/current" ] || fail "current symlink が変わった"
-[ "$(cat "$tmp/gc.log")" = "--delete-older-than 30d" ] || fail "nix-collect-garbage が保持日数つきで 1 回だけ走っていない"
+[ "$(cat "$tmp/gc.log")" = "gc " ] || fail "generation を残す GC が 1 回だけ走っていない"
 grep -qx 'store optimise' "$tmp/nix.log" || fail "nix store optimise が実行されていない"
 grep -q -- '-> caches:' "$tmp/run.log" || fail "段ごとの回収量が出ていない"
 TARGET_PCT=100 bash "$script" --days 1 >"$tmp/short.log" 2>&1 && fail "目標未達で 0 終了した"
@@ -228,6 +235,13 @@ grep -Eq -- '--podman-machine (live|unknown|old\*)' "$tmp/short.log" && fail "VM
 grep -q '^machine rm' "$DISK_MAINT_TEST_PODMAN_LOG" && fail "--days で VM を削除した"
 TARGET_PCT=100 bash "$script" --podman-machine old >"$tmp/explicit.log" 2>&1 && fail "目標未達で 0 終了した"
 [ "$(grep '^machine rm' "$DISK_MAINT_TEST_PODMAN_LOG")" = 'machine rm --force old' ] || fail "明示した VM だけを削除していない"
+
+bash "$script" --podman-prune --dry-run >/dev/null
+if bash "$script" --podman-machine --all >/dev/null 2>&1; then fail "VM 名で option を受け付けた"; fi
+if bash "$script" --podman-prune --empty-trash >/dev/null 2>&1; then fail "複数の手動処理を受け付けた"; fi
+grep -q 'prune' "$DISK_MAINT_TEST_PODMAN_LOG" && fail "明示指定の dry-run が prune を実行した"
+bash "$script" --podman-prune
+[ "$(grep prune "$DISK_MAINT_TEST_PODMAN_LOG")" = 'system prune' ] || fail "対話 prune が明示指定時だけ実行されなかった"
 
 # nix が無い環境では nix の段を飛ばす (PATH 依存で store を触らない)
 rm -f "$tmp/gc.log" "$tmp/nix.log"
