@@ -5,7 +5,8 @@
 ## 共通方針
 
 - 署名鍵は端末ごとに発行し、秘密鍵を端末間でコピーしない。
-- 秘密鍵は OS の keychain (macOS の Keychain / Secure Enclave、Linux の TPM) 以外に置かない。ファイル、リポジトリ、Nix store、バックアップ、チャット、Issue に秘密鍵や秘密の値を書かない。
+- 端末に紐づく保管 (macOS の Secure Enclave、Linux の TPM) が使える端末では、それを優先する (#431)。使えない端末では、operations.md の「署名鍵の再生成」の手順で、その端末の中に鍵を作る。
+- リポジトリ、Nix store、チャット、Issue に秘密鍵や秘密の値を書かない。
 - 公開鍵だけを `modules/programs/git.nix` と GitHub (Signing Key 種別) に登録する。
 
 ## macOS 端末 (Secure Enclave)
@@ -19,9 +20,9 @@ macOS の鍵は Secure Enclave に作る。対象は次の 2 種類である。
 
 ### 鍵生成は対話 session で行う
 
-鍵生成は、端末の前にいる人が操作する対話 session (ログイン済みの GUI session 上の Terminal など) で行う。Secure Enclave の鍵は作成時に Touch ID またはパスワードの認証 UI を要求するためである。
+認証 UI を求める Secure Enclave の鍵は、対話 session (ログイン済みの GUI session 上の Terminal など) で作る。作成時に Touch ID またはパスワードの認証 UI を要求するためである。
 
-非対話 session (ssh 経由、launchd ジョブ、CI、エージェントの sandbox) で鍵生成を実行すると、認証 UI を出せず `errSecInteractionNotAllowed` で失敗する。この失敗は権限や設定の誤りではなく仕様である。リトライや回避を試みず、対話 session で改めて実行する。
+非対話 session (ssh 経由、launchd ジョブ、CI、エージェントの sandbox) で鍵生成を実行すると、認証 UI を出せず `errSecInteractionNotAllowed` で失敗する。この失敗は権限や設定の誤りではなく仕様である。認証 UI を求めない鍵には当てはまらない。
 
 手順は次のとおりである。
 
@@ -45,4 +46,4 @@ Linux 端末の鍵は、TPM に紐づく方式を既定とする。
 
 ### 例外
 
-TPM を持たない端末 (仮想環境、WSL など) はこの既定に従えない。その場合も秘密鍵を OS の keychain 以外に置かない方針は変えない。例外を採るときは、端末名と理由を [operations.md](../operations.md) の該当節に記録し、`docs/security/threat-model.md` の信頼区分で許容できるか確認する。
+TPM を持たない端末 (仮想環境、WSL など) では、[operations.md](../operations.md) の「署名鍵の再生成」の手順で端末の中に鍵を作る。端末ごとの信頼区分は `docs/security/threat-model.md` にある。
