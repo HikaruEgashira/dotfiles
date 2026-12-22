@@ -4,9 +4,9 @@
 # 週次・年齢ベースの掃除は増加に追従しない (週 5GB 増えて 3GB しか消えない)。トリガを
 # 空き率に置き、回収できる段を順に試して目標に届いた時点で止める。
 # 各段の「失うもの」:
-#   1-2 nix    : generation を残し、未参照 path と重複内容を回収する
+#   1-2 nix    : 古いユーザー世代、未参照 path と重複内容を回収する
 #   3   cache  : 再取得できるキャッシュ
-#   4-6       : Codex 旧版、ARTEX、ゴミ箱、Podman は候補だけ報告する
+#   4-6       : 再取得できる Codex 旧版を回収し、ARTEX、ゴミ箱、Podman は候補だけ報告する
 # 空き率に関係なく毎回やること:
 #   tombstone  : 旧パスの再取得可能なキャッシュを消し、残りは報告する
 #   sizes      : アプリデータの大きさを週次で記録し、前回比の増加を出す
@@ -200,9 +200,40 @@ record_sizes() {
   printf '%s\n' "$row" >>"$SIZES_TSV"
 }
 
+prune_generations() {
+  local profile=$1 cutoff=$2 current rows ids
+  local -a generations
+  [ -L "$profile" ] || return 0
+  current=$(readlink "$profile") || return 1
+  [[ ${current##*/} =~ ^${profile##*/}-[0-9]+-link$ ]] || return 1
+  rows=$(LC_ALL=C nix-env --profile "$profile" --list-generations) || return 1
+  # ロールバック中は現行以降の全世代と、現行からさらに戻れる 3 世代を保護する。
+  ids=$(awk -v cutoff="$cutoff" -v link="${current##*/}" -v profile="${profile##*/}" '
+    $1 !~ /^[0-9]+$/ || $1 <= last || $2 !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/ { exit 1 }
+    NF == 4 && $4 == "(current)" { active = NR; count++ }
+    NF != 3 && !(NF == 4 && $4 == "(current)") { exit 1 }
+    { last = $1; id[NR] = $1; created[NR] = $2 }
+    END {
+      if (count != 1 || link != profile "-" id[active] "-link") exit 1
+      for (i = 1; i < active - 3; i++) if (created[i] < cutoff) printf "%s ", id[i]
+    }
+  ' <<<"$rows") || return 1
+  [ -n "$ids" ] || return 0
+  read -r -a generations <<<"$ids"
+  [ "$(readlink "$profile")" = "$current" ] || return 1
+  run nix-env --profile "$profile" --delete-generations "${generations[@]}"
+}
+
 step_nix_gc() {
   command -v nix-collect-garbage >/dev/null || return 0
-  echo "==> nix: generation を残して未参照 path を回収"
+  local profiles="$HOME/.local/state/nix/profiles" profile cutoff
+  echo "==> nix: 30 日超の generation (現行・直前 3 世代を除く) と未参照 path を回収"
+  if real_home_dir "$profiles" && command -v nix-env >/dev/null; then
+    cutoff=$(days_ago 30)
+    for profile in "$profiles/home-manager" "$profiles/profile"; do
+      prune_generations "$profile" "$cutoff" || echo "nix: 世代の回収を保留: $profile" >&2
+    done
+  fi
   run nix-collect-garbage
 }
 
@@ -236,22 +267,128 @@ step_caches() {
   fi
 }
 
-step_codex_releases() {
-  local dir=$HOME/.codex/packages/standalone current rel
-  real_home_dir "$dir/releases" && [ -L "$dir/current" ] || return 0
-  echo "==> codex: current 以外の standalone release"
-  current=$(readlink "$dir/current")
-  case "$current" in
-  /*) ;;
-  *) current="$dir/$current" ;;
-  esac
-  current=$(cd "$current" && pwd -P) || return 0
-  [ "${current%/*}" = "$(cd "$dir/releases" && pwd -P)" ] || return 0
-  for rel in "$dir"/releases/*; do
+codex_selection() {
+  local kind=$1 dir=$2 current
+  if [ "$kind" = aqua ]; then
+    awk '/^[[:space:]]*- name: openai\/codex@/ { sub(/^.*@/, ""); print }' "$HOME/.config/aqua/aqua.yaml"
+  else
+    current=$(cd -P "$dir/../current" && pwd -P) || return 1
+    [ "${current%/*}" = "$(cd -P "$dir" && pwd -P)" ] || return 1
+    printf '%s\n' "${current##*/}"
+  fi
+}
+
+codex_available() {
+  local version=$1 asset=$2
+  local endpoint="repos/openai/codex/releases/tags/rust-v$version"
+  if gh auth status --hostname github.com >/dev/null 2>&1; then
+    gh api --hostname github.com "$endpoint"
+  else
+    curl -qfsS --max-time 15 "https://api.github.com/$endpoint"
+  fi |
+    jq -er --arg tag "rust-v$version" --arg asset "$asset" '
+      select(.tag_name == $tag and .draft == false) | .assets[] |
+      select(.name == $asset and .state == "uploaded" and .size > 0) |
+      .digest | select(test("^sha256:[0-9a-f]{64}$"))
+    '
+}
+
+codex_unused() {
+  local output status=0
+  # lsof +D は該当なしでも 1 を返す。警告や部分的な結果があれば使用中と同様に残す。
+  output=$(lsof -nP -Fn +D "$1" 2>&1) || status=$?
+  [ "$status" -eq 1 ] && [ -z "$output" ]
+}
+
+codex_package() {
+  local kind=$1 rel=$2 name version target platform package asset
+  name=${rel##*/}
+  if [ "$kind" = aqua ]; then
+    case "$name" in
+    codex-*-darwin-arm64.tgz)
+      target=aarch64-apple-darwin
+      platform=darwin-arm64
+      ;;
+    codex-*-linux-x64.tgz)
+      target=x86_64-unknown-linux-musl
+      platform=linux-x64
+      ;;
+    *) return 1 ;;
+    esac
+    version=${name#codex-}
+    version=${version%-"$platform".tgz}
+    package="$rel/package/vendor/$target"
+    asset="codex-npm-$platform-$version.tgz"
+  else
+    version=${name%%-*}
+    target=${name#*-}
+    case "$target" in
+    aarch64-apple-darwin | x86_64-apple-darwin | aarch64-unknown-linux-musl | x86_64-unknown-linux-musl) ;;
+    *) return 1 ;;
+    esac
+    package=$rel
+    asset="codex-package-$target.tar.gz"
+  fi
+  [[ $version =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]] || return 1
+  real_home_dir "$package/bin" >/dev/null || return 1
+  [ -f "$package/bin/codex" ] && [ -x "$package/bin/codex" ] && [ ! -L "$package/bin/codex" ] || return 1
+  [ -f "$package/codex-package.json" ] && [ ! -L "$package/codex-package.json" ] || return 1
+  jq -e --arg v "$version" --arg t "$target" '
+    .version == $v and .target == $t and .variant == "codex" and .entrypoint == "bin/codex"
+  ' "$package/codex-package.json" >/dev/null 2>&1 || return 1
+  printf '%s %s %s\n' "$version" "$asset" "$name"
+}
+
+prune_codex() {
+  local kind=$1 dir=$2 selected previous='' rel name version asset digest row rows='' sorted
+  local active=0 keep='' found=0
+  real_home_dir "$dir" || return 0
+  selected=$(codex_selection "$kind" "$dir" 2>/dev/null) || selected=''
+  if [ "$kind" = standalone ] && [ -f "$dir/../selection-history" ]; then
+    previous=$(sed -n '2p' "$dir/../selection-history") || return 0
+  fi
+  for rel in "$dir"/*; do
     real_home_dir "$rel" || continue
-    [ "${rel##*/}" != "${current##*/}" ] || continue
-    echo "  回収候補: $rel (Codex 旧版)"
+    if row=$(codex_package "$kind" "$rel"); then
+      rows+="$row"$'\n'
+      if [ "${rel##*/}" = "$selected" ] || { [ "$kind" = aqua ] && [ "${row%% *}" = "$selected" ]; }; then found=1; fi
+    elif [ "${rel##*/}" != "$selected" ]; then
+      echo "  回収候補: $rel (版を判定できない)"
+    fi
   done
+  [ -n "$rows" ] || return 0
+  # 現行より新しい版と、復帰できる直前の版を残す。選択中の版が一覧にない場合も削除しない。
+  sorted=$(printf '%s' "$rows" | sort -t. -k1,1nr -k2,2nr -k3,3nr) || return 0
+  while read -r version asset name; do
+    rel="$dir/$name"
+    if [ "$found" -eq 0 ]; then
+      echo "  回収候補: $rel (現行版を確認できない)"
+      continue
+    fi
+    if [ "$name" = "$selected" ] || { [ "$kind" = aqua ] && [ "$version" = "$selected" ]; }; then
+      active=1
+      continue
+    fi
+    [ "$active" -eq 1 ] || continue
+    if [ -z "$keep" ]; then keep=$version; fi
+    [ "$version" != "$keep" ] && [ "$name" != "$previous" ] || continue
+    if ! digest=$(codex_available "$version" "$asset"); then
+      echo "  回収候補: $rel (同じ配布物を確認できない)"
+      continue
+    fi
+    if ! real_home_dir "$rel" || ! codex_unused "$rel" || [ "$(codex_selection "$kind" "$dir")" != "$selected" ]; then
+      echo "  保留: $rel (使用中または判定不能)"
+      continue
+    fi
+    echo "  Codex: $asset $digest"
+    run rm -rf -- "$rel"
+  done <<<"$sorted"
+}
+
+step_codex_releases() {
+  echo "==> codex: 再取得できる旧版"
+  prune_codex standalone "$HOME/.codex/packages/standalone/releases"
+  prune_codex aqua "$HOME/.local/share/aquaproj-aqua/pkgs/http/registry.npmjs.org/@openai/codex/-"
 }
 
 step_artex() {
