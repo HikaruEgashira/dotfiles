@@ -102,7 +102,7 @@ EOF
 chmod +x "$tmp/bin/df"
 for sample in below apfs; do
   out=$(DISK_FIXTURE=$sample DISK_MAINT_TEST_PODMAN_LOG="$tmp/boundary-podman.log" bash "$script" --dry-run) && fail "空き 9.99% で回収を開始しなかった"
-  grep -q 'nix: generation' <<<"$out" || fail "空き 9.99% で nix GC の段に入っていない"
+  grep -q 'nix: 30 日超の generation' <<<"$out" || fail "空き 9.99% で nix GC の段に入っていない"
 done
 out=$(DISK_FIXTURE=on-target bash "$script" --dry-run)
 grep -q '空き率が目標以上' <<<"$out" || fail "空き 10% で回収を開始した"
@@ -193,7 +193,7 @@ uv_args="cache prune --offline --no-config --cache-dir $HOME/.cache/uv"
 grep -Fq "[dry-run] uv $uv_args" <<<"$out" || fail "uv の専用 prune を提示しない"
 [ ! -e "$DISK_MAINT_TEST_UV_LOG" ] || fail "目標以上または dry-run で uv を実行した"
 [ -e "$HOME/.cache/npm/old.tgz" ] || fail "dry-run が古いファイルを削除した"
-grep -q "nix: generation を残して未参照 path を回収" <<<"$out" || fail "nix GC の見出しが無い"
+grep -q "nix: 30 日超の generation" <<<"$out" || fail "nix GC の見出しが無い"
 grep -q '\[dry-run\] nix-collect-garbage$' <<<"$out" || fail "dry-run が nix GC を表示していない"
 [ -d "$releases/current" ] || fail "current release が dry-run で維持されていない"
 grep -Fq "回収候補: $releases/old" <<<"$out" || fail "古い Codex release を dry-run が提示しない"
