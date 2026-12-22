@@ -484,7 +484,7 @@ Chrome 拡張 (mac-studio) --POST /v1/request--> approver (macbook-air, tailscal
 
 `nix run .#skills-audit` は `~/.agents/skills` を Pi の loader で読み、採用された skill と diagnostics を JSON で返す。diagnostics がある場合は終了コード 1。別のディレクトリは `nix run .#skills-audit -- /path/to/skills` で指定する。Pi の個人設定やプロジェクト設定は読み込まないため、対象外の探索先を含む起動時 diagnostics は別途確認する。
 
-`~/.agents/skills` は 1 階層だけにする。Pi と Codex は配下を再帰探索するため、`synced/<bucket>/` のような第二の skill root を置くと、同名 skill が毎回 collision になる。claude.ai の skill 同期は managed settings (`modules/darwin/claude-code.nix`) の `syncClaudeAiSkills: false` で無効化してあり、同期 skill は `~/.agents/skills` へ実体で持つ。
+`~/.agents/skills` は 1 階層だけにする。Pi と Codex は配下を再帰探索するため、`synced/<bucket>/` のような第二の skill root を置くと、同名 skill が毎回 collision になる。claude.ai の skill 同期は managed settings (`modules/darwin/claude-code.nix`) の `syncClaudeAiSkills: false` で無効化してある。
 
 衝突したら `collision.winnerPath` と `collision.loserPath` を確認し、負けた側の nested な複製を `~/.agents/skills/.trash/<timestamp>/` へ退避する。削除はしない。Pi は dot directory を探索しない。同じ実体への symlink は重複として数えない。退避後に監査を再実行し、diagnostics が空で、期待する `skills[].filePath` が選ばれたことを確認する。復旧時は退避先から元のパスへ戻す。
 
@@ -803,10 +803,10 @@ Preboot と `/System/Volumes/Update` が膨らむのは download 済みで適用
 ```sh
 softwareupdate --list                       # 適用待ちの一覧 (minor を優先、major は別途判断)
 tmutil listlocalsnapshots /                 # com.apple.os.update-* が staged 更新の実体
-sudo softwareupdate --install '<Label>' --restart   # 例: 'macOS Tahoe 26.7.2-25G332'
+sudo softwareupdate --install '<Label>' --restart   # <Label> は上の一覧の値
 ```
 
-再起動後は `nix run ~/dotfiles#launchd-audit` と `ghauth` で常駐 agent と認証を戻す。スナップショットを先に消すと staged 更新が壊れるので、必ず適用を先に済ませる。major (27.x) は minor と同じ手順で適用できるが、nix-darwin と Nix installer の対応を確認してから行う。
+再起動後は `nix run ~/dotfiles#launchd-audit` と `ghauth` で常駐 agent と認証を戻す。スナップショットを先に消すと staged 更新が壊れるので、必ず適用を先に済ませる。次の major は minor と同じ手順で適用できるが、nix-darwin と Nix installer の対応を確認してから行う。
 
 ### 7.2 S3 への退避 (`--archive`)
 

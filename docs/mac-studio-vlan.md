@@ -14,6 +14,8 @@ Air と ms-a2 は Default 上にいるため、同一 VLAN 内の通信をゲー
 
 ## 構成案
 
+進捗 (2026-12-19 の所有者の報告): VLAN 40 と zone `Studio`、各 zone から Studio への New / Invalid の Block、Internal → `192.168.40.10` UDP 41641 の Allow、Studio → Internal の Allow は設定済み。Port 4 は未移動で、残りは 2 の Port 4 の変更と「検証」。
+
 1. UniFi に新規ネットワーク `studio` を作る。VLAN ID 40、`192.168.40.0/24`、ゲートウェイ `192.168.40.1`、DHCP は Studio の MAC への固定割当 `192.168.40.10` だけにする。mDNS 中継と IGMP Snooping の対象から外す。
 2. Cloud Gateway Ultra の Port 4 の Native Network を `studio` にし、Tagged は Block All にする。Port 4 には Studio だけが繋がり、`studio` 内に他の端末はいない。
 3. Zone-Based Firewall に zone `Studio` を作り、`studio` を所属させる。`studio` の Isolate Network は有効にしない。有効にすると自動の戻り通信許可が無視される。
@@ -45,10 +47,6 @@ Air と ms-a2 は Default 上にいるため、同一 VLAN 内の通信をゲー
    TCP 5900、3283、5988 (画面共有とリモートマネージメント) は 2〜5 で拒否される。Internal → Studio で許可するのは 1 の UDP だけなので、画面操作の経路はない。Studio → Internal の許可 (7) は、Studio から Air への Tailscale 直結の送信に要る。Air から Studio へ新規に張る直結は 1 で通る。
 
    External → Studio に許可は作らない。Tailscale の WAN 越しの直結は、Studio が先に送る UDP で conntrack の項目ができ、相手からの受信は Established に一致する。ゲートウェイは UPnP や NAT-PMP によるポート開放をしない前提とし、開いている場合は Studio 宛の割当がないことを確認する。
-
-   ### 作成済みの全状態ブロックの扱い
-
-   Internal → Studio と VPN → Studio の All Block は、zone `Studio` にネットワークがない間は何にも一致しない。Port 4 を移す前に、接続状態を New と Invalid に変え、1 の Allow をその上に置く。External → Studio は、最初から New と Invalid で作る。
 
    Tailscale のポートは `dotfiles.tailscalePort = 41641` で固定する。固定前は state に保存された乱数ポート (2026-12-20 時点で 64410) で、1 の許可が当たらない。
 
