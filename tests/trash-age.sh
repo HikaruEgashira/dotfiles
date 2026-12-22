@@ -9,6 +9,7 @@ trash="$HOME/.Trash"
 mkdir "$trash"
 eval "$(sed -n '/^trash_added_at() {/,/^step_podman() {/{ /^step_podman/!p; }' "$root/scripts/disk-maintenance.sh")"
 TRASH_AGE_DAYS=7
+export EMPTY_TRASH=1
 export DRY_RUN=0
 
 touch -t 202001010000 "$HOME/recent"
@@ -48,6 +49,11 @@ out=$(step_trash)
 grep -Fq '[dry-run] ~/.Trash (2 items)' <<<"$out"
 [ -f "$old" ] && [ -f "$trash/folder/data" ] || exit 1
 DRY_RUN=0
+EMPTY_TRASH=0
+out=$(step_trash)
+grep -Fq -- "--empty-trash" <<<"$out"
+[ -f "$old" ] && [ -f "$trash/folder/data" ] || exit 1
+EMPTY_TRASH=1
 step_trash
 [ ! -e "$old" ] && [ ! -e "$trash/folder" ] || exit 1
 for item in recent just-before unknown empty invalid zero future hardlink; do
