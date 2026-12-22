@@ -25,9 +25,9 @@ Nix flake + nix-darwin + home-manager で aarch64-darwin の環境を宣言管�
 | --- | --- |
 | `nix run .#switch` | システム更新の適用。sudo で darwin-rebuild を実行する。TTY が無くても `sudo -n` が通ればそのまま進む。通らないときは `SUDO_ASKPASS` か `SWITCH_SUDO_STDIN=1` (stdin からパスワード) を使う。ソフトウェア変更では使わない。 |
 | `nix run .#homeConfigurations.hikae.activationPackage` | ソフトウェア層 (home-manager) の適用 (macbook-air)。sudo も OS 層の build も走らない。Mac Studio では activation が拒否する。 |
-| `nix fmt` / `nix run .#lint` | 整形 / deadnix + shellcheck |
+| `nix fmt` / `nix run .#lint` | 整形 / deadnix + statix + shellcheck |
 | `nix flake check` | formatter + eval + guards |
-| `nix run .#update` | 全 inputs を bump + eval gate |
+| `nix run .#update` | 全 inputs を bump + substitutable gate |
 | `nix run .#audit` / `.#xdg-audit` / `.#launchd-audit` / `.#telemetry-audit` | ledger 集計 / XDG drift / launchd drift / 未分類 telemetry |
 
 タスク完了 = commit + push + 必要な適用 + 反映先の確認。

@@ -45,6 +45,8 @@ nix run ~/dotfiles#launchd-audit                        # 野良 agent の検知
 | `dev.egahika.artex-postgres`          | home-manager (`modules/programs/artex.nix`)                | 常駐            | ARTEX 用 Postgres、unix socket `~/.local/share/artex/run` のみ、scram-sha-256  |
 | `com.google.GoogleUpdater.wake`       | vendor (GoogleUpdater.app)                                 | 1 時間間隔      | Chrome/Google app 更新                                                         |
 
+Mac Studio では `flake.nix` の `mkStudioHome` が `claude-otel.nix` を無効にするため、`dev.egahika.claude-otel-collector` と `dev.egahika.claude-otel-refresh` は起動しない。
+
 npm extension の固定版は `modules/programs/harness/pi-npm/package.json` の `dependencies` にある。`pi-extensions-update` は `--save-exact` でその版をインストールし、`~/.pi/agent/settings.json` に反映する。git extension (ponytail) は `pi update --extensions` で設定済みの SHA に戻す。版を更新するときは npm の依存定義と lockfile、または git の SHA を変更する。
 
 twg / Rex は binary が自己更新するため home-manager に持たせない（持たせるとツール更新のたびにパスがずれ、plist を書き戻して綱引きになる）。`nix run .#launchd-audit` の許容リストに含めて drift として扱わない。
@@ -65,11 +67,13 @@ GUI アプリが登録する background item は次のとおり（app 側が管�
 
 ## system domain (`/Library/LaunchDaemons`)
 
-| Label                    | 管理                       | 起動      | 備考                                      |
-| ------------------------ | -------------------------- | --------- | ----------------------------------------- |
-| `org.nixos.nix-daemon`   | nix-darwin                 | 常駐      | Nix daemon                                |
-| `org.nixos.darwin-store` | `modules/darwin/nix.nix`   | boot      | System Keychain で Store を解除・マウント |
-| `org.nixos.fleet-enroll` | `modules/darwin/fleet.nix` | boot + 1h | 未登録の間だけ fleetd を作って入れる      |
+| Label                              | 管理                               | 起動          | 備考                                               |
+| ---------------------------------- | ---------------------------------- | ------------- | -------------------------------------------------- |
+| `org.nixos.nix-daemon`             | nix-darwin                         | 常駐          | Nix daemon                                         |
+| `org.nixos.darwin-store`           | `modules/darwin/nix.nix`           | boot          | System Keychain で Store を解除・マウント          |
+| `org.nixos.fleet-enroll`           | `modules/darwin/fleet.nix`         | boot + 1h     | 未登録の間だけ fleetd を作って入れる               |
+| `com.tailscale.tailscaled`         | `modules/darwin/tailscale-ssh.nix` | 常駐          | OSS 版 Tailscale と Tailscale SSH を提供           |
+| `dev.egahika.tailscale-gui-retire` | `modules/darwin/tailscale-ssh.nix` | boot + 1 分毎 | OSS 版の接続と SSH の有効化を確認後に GUI 版を撤去 |
 
 Store の plist は `/nix` が未マウントでも読める通常ファイルとして配置する。Determinate の daemon / store / installer hook は使用しない。cloudflared daemon / Tunnelblick は下記「撤去」を参照。端末の VPN は Tailscale だけを使う。Mac Studio に手で入れた Cloudflare WARP (`com.cloudflare.1dot1dot1dot1.macos.warp.daemon` + `com.cloudflare.warp.updater`) は dotfiles で管理せず、自動接続しない (`mdm.xml` の `auto_connect = 0`) 切断状態で残す。cleanup の撤去対象にも入れない。
 

@@ -65,7 +65,7 @@ with Diagram(
         with Cluster("sisaku-security 034111987897"):
             sisaku = IAMRole("ReadOnly")
         with Cluster("device-fleet 607106784884"):
-            fleet = Organizations("Fleet 計画中\ntailnet 内からのみ")
+            fleet = Organizations("Fleet\ntailnet 内からのみ")
         with Cluster("lab-seccamp26d2 931932531320"):
             lab = IAMRole("apply")
 
