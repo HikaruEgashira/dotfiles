@@ -258,9 +258,9 @@ nixpkgs の `pam_rssh` は nixpkgs の openpam にリンクしている。macOS 
 
 初回の手順:
 
-1. macbook-air: `nix run .#switch` で Secretive を入れる。Secretive を起動し、"Require authentication" を有効にした鍵を作る。
+1. macbook-air: 初回は §6 に従って Secretive を導入し、[反映前の来歴検証](#反映前の来歴検証) に従って来歴鍵を登録する。Secretive を起動し、"Require authentication" を有効にした鍵を作る。
 2. 公開鍵は mac-studio の `/etc/ssh/air-studio-sudo.pub` にだけ置き、GitHub には送らない (2026-12-19 の所有者の決定)。`pam_rssh` はこのファイルを読む。Nix はこのファイルを生成も上書きも削除もしない。無いときと空のときは `pam_rssh` が失敗を返し、Touch ID とパスワードへ進む (flake check `mac-studio-sudo-agent`)。
-3. mac-studio: `ssh mac-studio` してから `cd ~/dotfiles && git pull && nix run .#switch`。ここでもパスワードを入力する。
+3. mac-studio: `ssh mac-studio` してから `cd ~/dotfiles && git pull --ff-only`。[反映前の来歴検証](#反映前の来歴検証) に従い、署名済みの main に `nix run .#switch` を実行する。ここでもパスワードを入力する。
 4. 確認: macbook-air から `ssh mac-studio sudo -k true` が Touch ID だけで通ること、`ssh ms-a2 sudo -k true` がパスワードを求めることを確かめる。
 
 ### 3.2 cachix substituter を実効化

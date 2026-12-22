@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Emergency rollback: pushing any new commit to the ms-a2-rollback branch
-# switches ms-a2 to the previous system generation within about a minute.
+# switches ms-a2 to the previous system generation on the next poll (about every 15 seconds).
 # No build runs; the previous generation is already in the store.
 set -euo pipefail
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0
