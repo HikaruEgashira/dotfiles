@@ -518,13 +518,10 @@
             root="''${PRJ_ROOT:-$(${pkgs.git}/bin/git rev-parse --show-toplevel 2>/dev/null || echo "$HOME/dotfiles")}"
             cd "$root"
 
-            activate=0
-            for arg in "$@"; do
-              case "$arg" in
-                --activate) activate=1 ;;
-                *) echo "unknown argument: $arg" >&2; exit 1 ;;
-              esac
-            done
+            if [ "$#" -gt 0 ]; then
+              echo "unknown argument: $1" >&2
+              exit 1
+            fi
 
             echo "==> bumping all inputs to latest"
             ${pkgs.nix}/bin/nix flake update
@@ -537,15 +534,8 @@
             echo "==> substitutable gate"
             ${gate.program}
 
-            if [ "$activate" -eq 0 ]; then
-              echo
-              echo "Done — flake.lock updated. Apply with: nix run .#switch"
-              exit 0
-            fi
-
             echo
-            echo "==> activate: applying new generation"
-            ${pkgs.nix}/bin/nix run .#switch
+            echo "Done — flake.lock updated. Merge it into main through a PR before applying."
           '';
         in
         {
