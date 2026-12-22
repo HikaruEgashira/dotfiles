@@ -6,7 +6,8 @@
 
 | やりたいこと     | コマンド                                           | 備考                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | ---------------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 設定を反映       | `nix run ~/dotfiles#switch`                        | ユーザー層 (Air は `hikae`、Studio は `hikae@mac-studio`) を root なしで activate。OS 層に差分がある場合は `sudo darwin-rebuild switch` で適用する                                                                                                                                                                                                                                                                                                                            |
+| ユーザー層の反映 | §3.4 の端末別 `activationPackage`                  | `~/dotfiles` の main で Home Manager のみを適用。sudo と OS 層の build は不要                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Mac の OS 反映   | `cd ~/dotfiles && nix run .#switch`                | [来歴検証](#反映前の来歴検証) が先に走り、失敗すると両層とも未適用。成功後にユーザー層を適用し、OS 層に差分があれば `sudo darwin-rebuild switch` を実行する                                                                                                                                                                                                                                                                                                                   |
 | ledger 棚卸し    | `nix run ~/dotfiles#audit`                         | purpose 別集計 + 全 entry 表。続けて gh extension の実行ファイルを検証し、dangling symlink や実行ファイル欠落があれば終了コード 1 (復旧は 4.8)                                                                                                                                                                                                                                                                                                                                |
 | launchd 棚卸し   | `nix run ~/dotfiles#launchd-audit`                 | 野良 agent を `UNKNOWN` 報告。一覧と撤去は `docs/launchd.md`                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | XDG 棚卸し       | `nix run ~/dotfiles#xdg-audit`                     | 宣言した entry と live の drift (未移設 / legacy と target の両存 / env 不一致) を報告。entry 自体は `lib/xdg-entries.nix`                                                                                                                                                                                                                                                                                                                                                    |
@@ -17,9 +18,9 @@
 | cache 検査       | `cd ~/dotfiles && nix run .#substitutable-gate`    | 現 lock で darwin system + home activation の閉包に cache.nixos.org から取れない package が無いことを確認する (1.3)                                                                                                                                                                                                                                                                                                                                                           |
 | 容量 maintenance | `~/dotfiles/scripts/disk-maintenance.sh --dry-run` | 旧パスは再取得できるキャッシュだけ毎回消し、残りはログに記録する。artex / containers / Codex / oMLX (§7) の大きさを週次で `~/.local/state/disk-maintenance/sizes.tsv` に記録する。空き率が 10% 未満のときだけ Nix 旧世代と GC → optimise → キャッシュ → 再取得できる Codex 旧版の順に回収し、目標に届いた時点で止まる。ARTEX・ゴミ箱・Podman は候補を表示する。launchd は 6h 毎 + login 時。実削除は `--dry-run` を外す。手元に要らない大物は `--archive PATH` で S3 へ (7.2) |
 | ghq clone 棚卸し | `~/dotfiles/scripts/ghq-clean.py --dry-run`        | clone root と upstream 無し branch / local-only commit を表示し、どちらかがある clone は `--allow-unpushed` を付けない限り保護する。定期実行も dry-run のみ。詳細と明示削除手順は 7.3                                                                                                                                                                                                                                                                                         |
-| 同期実績         | `tail -n5 ~/.cache/dotfiles-sync/metrics.jsonl`    | `outcome / wall_s / head_before / head_after / xdg_drift / pending`。`pending=yes` は「OS 層の build は通ったが未適用」を意味する (ユーザー層は sync が適用済み)。適用は `nix run .#switch`                                                                                                                                                                                                                                                                                   |
+| 同期実績         | `tail -n5 ~/.cache/dotfiles-sync/metrics.jsonl`    | `ts / outcome / wall_s / head_before / head_after / xdg_drift / launchd_drift / pending`。ユーザー層の適用成功は `outcome=applied` で確認する                                                                                                                                                                                                                                                                                                                                 |
 
-毎日 09:00 の `dotfiles-sync` は GitHub の main のコミットを固定して build し、ユーザー層を自動適用する。OS 層は現在の世代との差分があれば `pending=yes` を記録する。失敗した場合は次回の同期で再試行する。
+毎日 09:00 の `dotfiles-sync` は GitHub の main のコミットを固定する。OS 層を build し、現行世代と異なれば `pending=yes` を記録する。次にユーザー層を build・適用する。この段階で失敗しても `pending=yes` と `outcome=error` が一緒に残る。次回の同期で再試行する。
 
 ### 1.1 AI CLI の導入と更新
 
@@ -117,7 +118,7 @@ ssh ms-a2 'nixos-version --configuration-revision; systemctl --user status gypxy
 2. `flake.nix` に `darwinConfigurations.<HOST> = mkDarwinHost "aarch64-darwin" ./hosts/<HOST>/default.nix;` を追加する。`system.primaryUser` は host 側で指定し、ユーザー層は `homeConfigurations` に定義する。
 3. `flake.nix` の `switchAppFor` で新 host の `LocalHostName` に対応する `host` と `homeHost` を指定する。merge 後、§6 の手順で両方の層を適用する。
 
-linux host は nix-darwin を使わず、`hosts/<HOST>/home.nix` を `(mkHome "<system>").extendModules` で重ねた `homeConfigurations."hikae@<HOST>"` として足す (例: `hosts/wsl/`、手順は §6.1)。署名鍵は端末ごとに発行し、`git.nix` の `allowedSigners` と host の `programs.git.signing.key` に公開鍵を足す (§3.4)。
+WSL は `(mkHome "x86_64-linux" "wsl").extendModules` で `hosts/wsl/home.nix` を重ねる (§6.1)。ms-a2 は NixOS の `home-manager.users.hikae` に組み込む。新しい端末には `gitSigningHost` と同名の公開鍵を `modules/programs/git.nix` の `signingKeys` に足す (§3.4)。
 
 ### 2.4 XDG entry を足す / 移設する
 
@@ -257,12 +258,12 @@ mac-studio の sudo は、macbook-air の Secure Enclave にある鍵で署名�
 
 nixpkgs の `pam_rssh` は nixpkgs の openpam にリンクしている。macOS の `/usr/lib/libpam.2.dylib` が作った handle を渡して `pam_sm_authenticate` を直接呼び、互換性を確かめた。結果は、登録済みの鍵で `PAM_SUCCESS`、別の鍵で `7`、agent が無いときに `9` で、クラッシュはしなかった。nixpkgs を bump して挙動が変わった場合は、`modules/darwin/sudo-agent-auth.nix` の import を外して pam_tid とパスワードに戻す。
 
-初回の手順:
+初回と交換時の手順:
 
-1. macbook-air: 初回は §6 に従って Secretive を導入し、[反映前の来歴検証](#反映前の来歴検証) に従って来歴鍵を登録する。Secretive を起動し、"Require authentication" を有効にした鍵を作る。
-2. 公開鍵は mac-studio の `/etc/ssh/air-studio-sudo.pub` にだけ置き、GitHub には送らない (2026-12-19 の所有者の決定)。`pam_rssh` はこのファイルを読む。Nix はこのファイルを生成も上書きも削除もしない。無いときと空のときは `pam_rssh` が失敗を返し、Touch ID とパスワードへ進む (flake check `mac-studio-sudo-agent`)。
-3. mac-studio: `ssh mac-studio` してから `cd ~/dotfiles && git pull --ff-only`。[反映前の来歴検証](#反映前の来歴検証) に従い、署名済みの main に `nix run .#switch` を実行する。ここでもパスワードを入力する。
-4. 確認: macbook-air から `ssh mac-studio sudo -k true` が Touch ID だけで通ること、`ssh ms-a2 sudo -k true` がパスワードを求めることを確かめる。
+1. Air は §6 で Secretive を導入する。Studio で `grep pam_rssh /etc/pam.d/sudo_local` を実行し、参照先が `/etc/ssh/air-studio-sudo.pub` か確認する。旧パスのまま、または設定がなければ、[来歴検証](#反映前の来歴検証) を経て Studio に main を適用する。初回は Studio のパスワードを使える。
+2. Air の Secretive で来歴鍵とは別の sudo 専用鍵を作り、Require Authentication を有効にする。Studio の手元か既存の管理セッションで `sudo -e /etc/ssh/air-studio-sudo.pub` を開き、専用鍵の公開鍵を 1 行追加する。ファイルは root 所有で一般ユーザーから書き込めない状態にする。登録先は Studio 内だけで、GitHub には送らない (2026-12-19 の所有者の決定)。Nix はこのファイルを管理しない。
+3. Air から `ssh -t mac-studio 'ssh-add -l'` で新鍵の指紋が見えることを確かめ、`ssh -t mac-studio 'sudo -k true'` を実行する。Air の Secretive に**新しい sudo 鍵**の認証要求が出て、Touch ID で成功することを確かめる。旧鍵の要求は拒否する。パスワードでの成功は新鍵の確認にはならない。転送鍵が見えない場合は Air の `ssh -G mac-studio` の `forwardagent` と Studio の SSH セッションの `SSH_AUTH_SOCK` を調べる。`modules/programs/ssh.nix` の `zsh.envExtra` で Studio のローカル agent に切り替わっていれば、転送鍵に届かない。旧鍵を外さずにパスワードで管理を続ける。
+4. 交換時は確認後に旧鍵の行だけを外し、新しい SSH セッションで再確認する。撤回時も対象の行だけを外す。`pam_rssh` は sudo 認証時にファイルを読むので公開鍵の変更だけなら switch も agent の再起動も不要。ファイルが空か存在しない場合は Touch ID とパスワードへ進む。Air の `ssh -G ms-a2` では `forwardagent no` を確認する。
 
 ### 3.2 cachix substituter を実効化
 
@@ -304,7 +305,7 @@ UCG の Encrypted DNS は LAN 発の平文 53 を宛先に関わらず gateway �
 
 ### 3.4 SSH 鍵の役割分担とローテーション
 
-鍵は用途で 2 本に分け、agent も 2 本立てる (`modules/programs/ssh.nix`)。agent と鍵の対応表は 1 つで、darwin では launchd agent、linux (WSL) では同名の systemd user service (`ssh-agent` / `ssh-sign-agent`、鍵は `ExecStartPost` で投入) を生成する。鍵は端末ごとに発行し、秘密鍵を端末間でコピーしない。
+Git 署名と SSH 認証は端末ごとに別々の鍵を発行し、秘密鍵を端末間でコピーしない。`modules/programs/ssh.nix` が用途ごとに agent と鍵の読み込みを設定する。来歴と sudo はそれぞれ Air の別の Secretive 鍵を使う。
 
 | 鍵                       | agent (launchd label)        | socket                               | 用途                          | sandbox                    |
 | ------------------------ | ---------------------------- | ------------------------------------ | ----------------------------- | -------------------------- |
@@ -315,51 +316,68 @@ GitHub への git 通信は HTTPS (ghtkn の credential helper) に限り、認�
 
 host の `SSH_AUTH_SOCK` は認証 agent を指す。git は `gpg.ssh.program` の wrapper が `SSH_AUTH_SOCK` を署名 agent に差し替えて `ssh-keygen` を呼ぶので、host でも sandbox でも署名は署名 agent で行う。sandbox (`ai-sandbox.nix`) は署名 socket だけを allowlist に入れるため、sandbox 内から認証鍵で ssh できない。署名鍵はどの host の `authorized_keys` にも登録しない。
 
-署名公開鍵は `modules/programs/git.nix` に端末ごとに置く。`signingPubKey` (mac) が `signing.key` の既定値で、他端末は `hosts/<host>/home.nix` で `programs.git.signing.key` を上書きする (WSL は `wslSigningPubKey` と同値)。`allowedSigners` は全端末の署名公開鍵を列挙し、どの端末で作った commit もローカル検証できるようにする。端末を追加したら公開鍵を両方に足す。`legacySigningPubKey` は旧署名鍵 (= 現認証鍵) で、過去 commit のローカル検証用に `allowedSigners` に残す。
+`flake.nix` の `gitSigningHost` が `modules/programs/git.nix` の `signingKeys` から署名用の 1 件を選び、`user.signingKey` に `key::` を付けて設定する。全端末の公開鍵と過去の署名を検証する `legacySigningPubKey` から、重複を除いて `~/.config/git/allowed_signers` を生成する。端末別の値が同じでも秘密鍵の所在や登録状況までは分からない。
+
+| 端末        | Git 署名公開鍵            | 署名設定の反映 (更新後の main、`~/dotfiles` で実行)                                                                          | 来歴 / sudo の公開鍵                                         |
+| ----------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| MacBook Air | `signingKeys.macbook-air` | `nix run .#homeConfigurations.hikae.activationPackage`                                                                       | 来歴を署名・検証。sudo 鍵の agent を Studio に転送 (§3.1.1)  |
+| Mac Studio  | `signingKeys.mac-studio`  | `nix run '.#homeConfigurations."hikae@mac-studio".activationPackage'`                                                        | 来歴を検証。sudo は Studio の `/etc/ssh/air-studio-sudo.pub` |
+| ms-a2       | `signingKeys.ms-a2`       | [pull-cd](fleet.md#ms-a2-の-nixos-配布) が Home Manager 込みの NixOS を適用。`nixos-version --configuration-revision` で確認 | Mac の来歴検証と sudo 鍵の転送は対象外                       |
+| WSL         | `signingKeys.wsl`         | `nix run '.#homeConfigurations."hikae@wsl".activationPackage'`。Windows の Git 設定も interop が有効なときに更新 (§6.1)      | 同上                                                         |
+
+SSH 認証公開鍵は利用する接続先の `~/.ssh/authorized_keys` で管理する。Tailscale SSH の認可は tailnet ACL による。来歴の署名者は両 Mac が [`.github/provenance/allowed_signers`](#反映前の来歴検証) から読む。
 
 #### 署名鍵の再生成 (紛失・漏洩時)
 
-1. 鍵を作る:
+1. 対象端末のホスト側で新しい鍵を作る。§6.1 で既に作った場合はその鍵を使い、手順 2 へ進む。交換では旧鍵を上書きせず、空いているファイル名で作る。
 
    ```bash
-   ssh-keygen -t ed25519 -C "sign@hikae" -N "" -f ~/.ssh/id_ed25519_sign
+   install -d -m 700 ~/.ssh
+   ssh-keygen -t ed25519 -C "sign@$(hostname -s)" -N "" -f ~/.ssh/id_ed25519_sign.next
+   ssh-keygen -lf ~/.ssh/id_ed25519_sign.next.pub
    ```
 
-2. GitHub に **Signing Key 種別**で登録する。ghtkn の token に `admin:ssh_signing_key` が無い場合は https://github.com/settings/ssh/new で Key type を Signing Key にして貼る:
+2. 新しい公開鍵 (交換時は `id_ed25519_sign.next.pub`、初回作成済みなら `id_ed25519_sign.pub`) を [GitHub の Signing Key](https://github.com/settings/ssh/new) として登録する。端末名と指紋で照合する。漏洩時は旧鍵の登録をすぐに取り消し、同じ値を使う全端末と `legacySigningPubKey` も調べる。同じ鍵を参照する行が残るとローカルでは信頼が続く。
+3. `signingKeys` の対象端末の値に公開鍵の先頭 2 フィールド (鍵種と Base64) を入れ、署名付き commit を PR で main に入れる。漏洩した公開鍵は検証用にも残さず、同じ値を指定していた端末にはそれぞれの新鍵を設定する。
+
+   - 読み取り専用の Air・ms-a2 からは、公開鍵だけを渡して署名と push ができる開発機で進める。
+   - 開発機の旧鍵が使えない場合は、GitHub に登録した新鍵を `SSH_AUTH_SOCK=~/.local/state/ssh-sign-agent.sock ssh-add ~/.ssh/id_ed25519_sign.next` で署名 agent に載せ、当該 commit に限り `git -c user.signingkey="$HOME/.ssh/id_ed25519_sign.next.pub" commit -S` で署名できる。初回作成済みなら `.next` を省く。鍵ファイルがなく agent が起動しないときは、先に手順 4 のファイルの切り替えと再ロードを済ませ、`.next` を省いて署名する。
+
+4. 対象端末で更新済みの main を表の方法で反映する。交換時は `.next` と `.next.pub` をそれぞれ `~/.ssh/id_ed25519_sign` と `~/.ssh/id_ed25519_sign.pub` に切り替える。旧ファイルがあれば同じ端末内で別名にしてから切り替える。次の表の**署名**の列だけを実行する。
+5. `~/dotfiles` で署名 agent に新鍵だけが載り、Git がその鍵を指定していることを確認する。テスト用 commit はブランチを動かさずに署名・検証する。
 
    ```bash
-   gh api -X POST /user/ssh_signing_keys -f title="$(hostname -s)-sign" -f key="$(cat ~/.ssh/id_ed25519_sign.pub)"
+   ssh-keygen -lf ~/.ssh/id_ed25519_sign.pub
+   SSH_AUTH_SOCK=~/.local/state/ssh-sign-agent.sock ssh-add -l
+   test "$(git config --get user.signingkey)" = "key::$(awk '{print $1, $2}' ~/.ssh/id_ed25519_sign.pub)" &&
+     check=$(git commit-tree -S 'HEAD^{tree}' -p HEAD -m "signing key check") &&
+     git verify-commit "$check"
    ```
 
-3. 交換する端末の公開鍵を更新して merge する。Mac は `modules/programs/git.nix` の `signingPubKey`、WSL は同ファイルの `wslSigningPubKey` (検証用) と `hosts/wsl/home.nix` の `programs.git.signing.key` (署名用、`key::` を残す) を同じ新公開鍵にする。更新した main から該当端末で Home Manager を適用し、署名 agent に再ロードする。
+6. 検証する他端末にも表の設定を反映する。通常の交換では、旧鍵を使う端末がなくなってから旧鍵の GitHub 登録を解除する。[GitHub の検証済み記録](https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification#persistent-commit-signature-verification) は削除後も残る。ローカルの検証は現在の `allowed_signers` に依存する。
 
-   Mac:
+#### agent の再ロード
 
-   ```bash
-   nix run .#homeConfigurations.hikae.activationPackage  # Mac Studio は '.#homeConfigurations."hikae@mac-studio".activationPackage'
-   launchctl kickstart -k gui/$(id -u)/dev.egahika.ssh-sign-agent
-   launchctl kickstart -k gui/$(id -u)/dev.egahika.ssh-sign-add
-   ```
+対象端末で交換した用途の列を実行する。Mac では agent を再起動して旧鍵を外してから loader で読み込む。Linux は systemd の `ExecStartPost` が読み込む。
 
-   WSL:
-
-   ```bash
-   home-manager switch --flake .#hikae@wsl && systemctl --user restart ssh-sign-agent
-   ```
-
-4. 検証:
-
-   ```bash
-   SSH_AUTH_SOCK=~/.local/state/ssh-sign-agent.sock ssh-add -l   # 署名鍵のみ
-   SSH_AUTH_SOCK=~/.local/state/ssh-agent.sock ssh-add -l        # id_ed25519 のみ
-   check=$(git commit-tree -S 'HEAD^{tree}' -p HEAD -m "signing key check") && git verify-commit "$check"
-   ```
-
-5. 漏洩時は旧鍵を GitHub から消す (`gh api /user/ssh_signing_keys` で id を引いて `-X DELETE`)。[GitHub の検証済み記録](https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification#persistent-commit-signature-verification) は鍵の削除後も残る。
+| 端末        | 署名                                                                                                                             | 認証                                                                                                                   |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Air・Studio | `launchctl kickstart -k gui/$(id -u)/dev.egahika.ssh-sign-agent && launchctl kickstart -k gui/$(id -u)/dev.egahika.ssh-sign-add` | `launchctl kickstart -k gui/$(id -u)/dev.egahika.ssh-agent && launchctl kickstart -k gui/$(id -u)/dev.egahika.ssh-add` |
+| ms-a2・WSL  | `systemctl --user restart ssh-sign-agent`                                                                                        | `systemctl --user restart ssh-agent`                                                                                   |
 
 #### 認証鍵の再生成
 
-`ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519` で作り直し、各 host の `~/.ssh/authorized_keys` を差し替え、`launchctl kickstart -k gui/$(id -u)/dev.egahika.ssh-add` で再ロードする。認証鍵は署名に使わないので git 設定は変えない。
+1. ホスト側で接続先への既存セッションを残す。旧鍵を失った場合は接続先のコンソールなど別の管理経路を使う。`~/.ssh` が無ければ `install -d -m 700 ~/.ssh` で作る。対象端末で `ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519.next` を実行し、各接続先に `id_ed25519.next.pub` の行を追加する。旧鍵の行と他端末の行は残す。鍵ファイルがなく agent が起動しない場合は、先に手順 3 の切り替えと再ロードを行い、手順 2 の `.next` を省いて確認後、手順 4 に進む。
+2. 認証 agent に新鍵を追加し、接続先ごとに `host` を設定して新鍵だけで接続する。`-S none` で既存接続の再利用を避け、`IdentitiesOnly` と公開鍵ファイルで agent の鍵を指定する。失敗した接続先では既存セッションから登録先・権限・指紋を確認する。
+
+   ```bash
+   SSH_AUTH_SOCK=~/.local/state/ssh-agent.sock ssh-add ~/.ssh/id_ed25519.next
+   ssh -S none -o BatchMode=yes -o PreferredAuthentications=publickey \
+     -o IdentitiesOnly=yes -i ~/.ssh/id_ed25519.next.pub "$host" true
+   ```
+
+3. 全接続先で成功したら、旧ファイルがあれば同じ端末内で別名にし、新しい鍵のペアを `~/.ssh/id_ed25519` と `~/.ssh/id_ed25519.pub` に切り替える。上の表の**認証**の列だけを実行する。`ssh-keygen -lf ~/.ssh/id_ed25519.pub` と `SSH_AUTH_SOCK=~/.local/state/ssh-agent.sock ssh-add -l` の指紋が一致して新鍵だけが載っていることを確認する。
+4. 各接続先で `ssh -S none -o BatchMode=yes -o PreferredAuthentications=publickey "$host" true` が通常の agent 経由で通ってから、対象端末の旧公開鍵の行だけを外し、もう一度接続を確認する。他端末でも同じ公開鍵を使っている場合はその端末の切り替えも済ませてから外す。通常は Git の署名設定は変えない。認証鍵が過去の署名用の `legacySigningPubKey` と一致し、漏洩した場合は、署名の信頼も撤回する。
 
 ### 3.4.1 GitHub の権限階層と ops App (module: `modules/programs/ghtkn.nix`)
 
@@ -466,6 +484,8 @@ Chrome 拡張 (mac-studio) --POST /v1/request--> approver (macbook-air, tailscal
 ## 4. トラブルシュート
 
 ### 4.1 switch が失敗した
+
+`provenance verification failed` の場合は両層とも適用前である。対象の main、追跡ファイルの変更、署名者一覧と来歴を[来歴検証手順](#反映前の来歴検証)で照合し、該当する main に署名し直す。
 
 1. eval で `infinite recursion` → 直近の module 編集を疑う。`git diff HEAD~1` で範囲を絞る。
 2. `/etc` の衝突 → `Unexpected files in /etc, aborting activation` が出たら、表示された file を `.before-nix-darwin` に rename して再実行する。nix-darwin は中身が未知の `/etc` を上書きしない。
@@ -601,10 +621,10 @@ Home Manager の activation ごとに `scripts/telemetry-scan.py` が背景で�
 | status     | 条件                                     | 書くもの                                                                                      |
 | ---------- | ---------------------------------------- | --------------------------------------------------------------------------------------------- |
 | `disabled` | opt-out の手段がある                     | 手段を宣言化する (`modules/programs/telemetry-optout.nix` の env、managed policy 等) と `via` |
-| `blocked`  | opt-out が無い                           | `domains` に送信先 hostname。DNS resolver の denylist に入る                                  |
+| `blocked`  | opt-out が無い                           | `domains` に NextDNS の拒否リストに登録する送信先 hostname を記録する                         |
 | `none`     | 検出は文字列の誤検出 (検知対象の API 等) | 誤検出の理由を `via`                                                                          |
 
-`disabled` でも `domains` を書けば多層防御として遮断される。opt-out の可否はバイナリの文字列で判断せず、上流 docs か実装 (`--help`、bundle 内の設定読み込み処理) で確かめる。
+`telemetry-scan.py` は台帳への分類を確認する。`domains` を書いても NextDNS の設定は変わらない。`disabled` の送信先も含めて DNS で遮断する場合は、対象の NextDNS プロファイルの拒否リストに追加し、§3.3 でそのプロファイルの利用を確認してから対象ドメインの問い合わせが遮断されることを確認する。opt-out の可否は上流 docs か実装 (`--help`、bundle 内の設定読み込み処理) で確かめる。
 
 ### 4.11 停電・tailnet 断からの復旧と常時観測 (module: `hosts/ms-a2/tailnet-observer.nix`)
 
@@ -672,7 +692,9 @@ gh pr merge --auto --squash
 
 ### 5.3 cachix substituter trust を撤回
 
-`modules/darwin/nix.nix` の `nix.settings` から `nix-community.cachix.org` の substituter / public key を外して switch する (`/etc/nix/nix.conf` は生成物なので直接編集しない)。
+Mac の既定設定から外すには `modules/darwin/nix.nix` の `nix.settings` から `nix-community.cachix.org` の URL と公開鍵を外す。両 Mac がこの設定を使う。merge 後に対象の Mac で[来歴を検証して switch](#反映前の来歴検証) し、`nix config show substituters` と `nix config show trusted-public-keys` で確認する。`/etc/nix/nix.conf` は生成物である。
+
+flake と CI でも信頼を撤回する場合は `flake.nix` の `nixConfig` と `.github/workflows/ci.yml` の `validate` にある `extra-substituters` と `extra-trusted-public-keys` からも該当する URL と公開鍵を外す。Mac の既定設定だけを変更しても、flake 設定の受け入れ時と CI ではこのキャッシュが引き続き使われる。
 
 ## 6. 新マシン bootstrap (将来の自分のため)
 
@@ -685,7 +707,7 @@ git clone https://github.com/HikaruEgashira/dotfiles ~/dotfiles
 cd ~/dotfiles
 ```
 
-署名用の Air を新規に用意するときは、先に `modules/darwin/native-apps/install-system-apps.sh` の配布元・ハッシュ・署名を照合して Secretive を導入し、来歴鍵を登録する。[反映前の来歴検証](#反映前の来歴検証) に従い、本人が配布を承認した main を `nix --extra-experimental-features "nix-command flakes" run .#switch` で適用する。Home Manager が Aqua のリンクを作り、nix-darwin が native app を導入する。
+署名用の Air を新規に用意するときは、先に `modules/darwin/native-apps/install-system-apps.sh` の配布元・ハッシュ・署名を照合して Secretive を導入し、来歴鍵を登録する。[反映前の来歴検証](#反映前の来歴検証) に従い、本人が配布を承認した main を `nix --extra-experimental-features "nix-command flakes" run .#switch` で適用する。Home Manager が Aqua のリンクを作り、nix-darwin が native app を導入する。Git 署名と SSH 認証には §3.4 でこの Mac の鍵を用意する。
 
 ### 6.1 NixOS-WSL (Windows PC)
 
@@ -718,7 +740,7 @@ cd ~/dotfiles && nix run '.#homeConfigurations."hikae@wsl".activationPackage'
 ghauth
 ```
 
-§3.4 に従い、署名鍵だけを GitHub に Signing Key として登録し、WSL の署名・検証用公開鍵を更新して検証する。
+§3.4 の「署名鍵の再生成」の手順 2 から進める。`signingKeys.wsl` を更新した main を反映し、WSL と Windows で `git config --get user.signingkey` の一致を確認する。`windowsGit: Windows interop unavailable` が出たときは、Windows から `wsl.exe -d NixOS` で入り直し、`cmd.exe` と `WSL_DISTRO_NAME` を利用できる状態で activation をやり直す。認証鍵は利用する接続先にだけ登録する。
 
 `nixos-wsl` input の lock entry は `nix flake update nixos-wsl` で作り、PR に含める。Nix が無い環境で input を足したときは、`flake-update` workflow を `lock_input=nixos-wsl` (結果を残す Issue があれば `issue_number`) で dispatch すると、bot が flake.lock を更新する PR を作る。CI は eval 前に `nix flake lock` を走らせるため、lock 前の PR でも formatter check の source が eval 中に変わらない。
 
@@ -847,14 +869,14 @@ gh extension の symlink が dangling になった時の復旧は 4.8。
 `nix run .#switch` は適用の前に `scripts/provenance-verify.py` で `.github/provenance/attestation.json` を検証し、失敗したら何も適用せず終了する。
 
 - attestation は DSSE で包んだ in-toto Statement v1 (SLSA provenance v1)。署名は `ssh-keygen -Y sign -n hikaevi-provenance` で PAE に対して行う。
-- 署名者は `.github/provenance/allowed_signers` に `namespaces="hikaevi-provenance"` 付きで列挙する。switch は main (`origin/main`) 側のファイルを読む。push に使う鍵は載せない。
+- 署名者は `.github/provenance/allowed_signers` に `namespaces="hikaevi-provenance"` 付きで列挙する。switch は `origin/main` (参照がなければローカルの `main`) から読む。Git 署名鍵と sudo 鍵は載せない。
 - subject `tree` の sha256 は `.github/provenance` を除いた `git ls-tree -r -z HEAD` の digest、`resolvedDependencies` は HEAD の commit にある検査入力ファイルの sha256 である。どちらかが一致しなければ失敗する。
 - 追跡ファイルに未 commit の変更 (stage 済みを含む) があると失敗する。switch は検証した commit を `git+file://$root?rev=<HEAD>` で固定して build するので、作業木の内容は適用されない。
-- `nix run .#homeConfigurations.hikae.activationPackage` の経路は変えない。
+- ユーザー層だけの適用には §3.4 の端末別 `activationPackage` を使う。ここでは OS 層の build と来歴検証は走らない。
 
 ### owner による来歴の生成
 
-CI には署名鍵を置かない。署名は macbook-air の Secretive (Secure Enclave) にある専用鍵で行う。mac-studio と ms-a2 には Secretive が無く、鍵を置かない。push 用の鍵と sudo 用の鍵は使わない。
+CI には署名鍵を置かない。署名は macbook-air の Secretive (Secure Enclave) にある専用鍵で行う。mac-studio、ms-a2、WSL にこの秘密鍵は置かない。Git 署名鍵と sudo 鍵は使わない。
 
 | 項目     | 内容                                                                                                                                                                                            |
 | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -864,11 +886,11 @@ CI には署名鍵を置かない。署名は macbook-air の Secretive (Secure 
 | 残る危険 | Air が侵害されると、Touch ID を通した 1 回の署名で任意の commit を承認できる。Touch ID の画面に署名対象は出ない。switch 前に、署名する commit が `origin/main` と一致することを確かめる         |
 | 撤回     | allowed_signers から該当行を消す PR を main に入れ、Secretive で鍵を削除する。両 Mac は `git fetch` 後の switch から旧来歴を拒否する。fetch していない host は古い `origin/main` を信頼し続ける |
 
-初回の登録 (本人):
+来歴鍵の登録と交換 (本人):
 
-1. Air の Secretive で「+」から `dotfiles-provenance` を作り、Require Authentication を有効にする。Touch ID を求められる。
-2. Secretive の「Copy Public Key」で公開鍵を取り出し、Air の `~/.ssh/dotfiles-provenance.pub` に保存する。公開鍵は秘密情報ではない。
-3. allowed_signers の PR を作る。中身は `owner namespaces="hikaevi-provenance" ecdsa-sha2-nistp256 <公開鍵>` の 1 行だけ。merge で信頼が有効になる。
+1. Air の Secretive で `dotfiles-provenance` 用の鍵を作り、Require Authentication を有効にする。交換時は新旧を識別できる名前にする。「Copy Public Key」で新しい公開鍵を取り出し、Air の `~/.ssh/dotfiles-provenance.pub` に保存する。
+2. `.github/provenance/allowed_signers` に `owner namespaces="hikaevi-provenance" ecdsa-sha2-nistp256 <Base64>` の形式で 1 行追加する。`<Base64>` はコピーした公開鍵の第 2 フィールドである。他の署名者の行は保持する。Air の GitHub App は読み取り専用なので、公開鍵だけを開発機に渡し、署名付き commit の PR を main に入れる。
+3. 両 Mac で以下の手順 1 を実行し、Air で新鍵を使って来歴を生成する。Studio でも手順 3 で検証する。通常の交換では、成功後に旧鍵の行だけを外す PR を merge し、両 Mac で main を更新して、その main の来歴を作り直す。漏洩時は手順 2 の PR で旧鍵を外す。紛失時も旧鍵による署名は不要である。
 
 Mac への適用 ([ms-a2 は pull-cd で配布](fleet.md#ms-a2-の-nixos-配布)):
 
