@@ -725,12 +725,26 @@ journalctl --user -u ssh-sign-agent -n 20                      # ログ
 
 ghtkn-agent は locked で起動し、passphrase を永続化しない。`users.users.hikae.linger = true` で session 終了時の停止は防げるが、WSL VM 自体が idle で停止すると次の boot で agent が locked に戻り、`ghauth` を実行するまで Windows / WSL 両方の git push と `gh` が失敗する。
 
-`.wslconfig` の `vmIdleTimeout` や keep-alive で VM を止めない手もあるが、割り当てメモリ (40GB) を常時確保し続けるため採用しない。所有者は自動で解除する仕組みを選んだが (2026-11-21)、まだ実装していない (#525)。それまでは VM の起動後に `ghauth` を実行する。
+`.wslconfig` の `vmIdleTimeout` や keep-alive で VM を止めない手もあるが、割り当てメモリ (40GB) を常時確保し続けるため採用しない。所有者は自動で解除する仕組みを選んだが (2026-11-21)、起動時の自動実行はまだ実装していない (#525)。それまでは VM の起動後に、下の `ghtkn-unlock unlock` か `ghauth` を実行する。
 
 ```bash
 systemctl --user status ghtkn-agent   # VM 再起動後の agent 状態
 ghauth                                # unlock と必要なら device flow
 ```
+
+`ghtkn-unlock` (`modules/programs/ghtkn/dpapi-unlock.py`、WSL だけに置く) は、passphrase を Windows の DPAPI (CurrentUser) で暗号化して `~/.local/share/ghtkn-dpapi/passphrase.dpapi` に保管し、復号して agent に渡す。初回は `ghauth` で agent の passphrase を決めてから、同じ値を端末で登録する。
+
+```bash
+~/.local/share/ghtkn-dpapi/ghtkn-unlock register   # 初回と passphrase 変更時。端末で 2 回入力する
+ghtkn agent lock                                   # 登録値の確認。いったん lock して解除する
+~/.local/share/ghtkn-dpapi/ghtkn-unlock unlock
+rm ~/.local/share/ghtkn-dpapi/passphrase.dpapi     # 登録の取り消し
+```
+
+- 保管値が無い、復号に失敗した、passphrase が違うときは、秘密を出さずに非 0 で終わる。その場合は従来どおり `ghauth` で解除する。
+- refresh token は有効化しない。保存済みの refresh token を破棄する確認が出たときは、答えずに失敗する。
+- ai-sandbox は `~/.local/share/ghtkn-dpapi` を dir ごと deny する。
+- DPAPI が守るのは、保管値のファイルだけが漏れた場合である。同じ Windows ユーザーで動き、保管値を読めるプロセスは復号できる。
 
 ## 7. 容量
 

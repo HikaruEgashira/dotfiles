@@ -158,6 +158,20 @@ fi
 
 printf '%s\n' 'ok: ghtkn encrypted token store and ops agent stay out of the sandbox'
 
+# WSL の DPAPI 保管値と解除 helper は、同じ dir ごと両 sandbox の読み書きから外す
+grep -Fq 'dpapiSecrets = lib.optionals config.dotfiles.ghtkn.dpapi.enable [' "$source_nix"
+grep -Fxq '    config.dotfiles.ghtkn.dpapi.dir' "$source_nix"
+grep -Fq 'denyRead = secrets ++ dpapiSecrets;' "$source_nix"
+grep -Fq 'denyWrite = secrets ++ dpapiSecrets ++ persistence;' "$source_nix"
+grep -Fq '// lib.genAttrs dpapiSecrets (_: "deny")' "$source_nix"
+ghtkn_nix="$root/modules/programs/ghtkn.nix"
+# shellcheck disable=SC2016
+grep -Fq 'home.file."${cfg.dpapi.dir}/ghtkn-unlock"' "$ghtkn_nix"
+# shellcheck disable=SC2016
+grep -Fq -- '--store ${lib.escapeShellArg "${cfg.dpapi.dir}/passphrase.dpapi"}' "$ghtkn_nix"
+
+printf '%s\n' 'ok: the DPAPI passphrase store and unlock helper stay out of the sandbox'
+
 # export した PAT / text backend を claude sandbox に継承させず、token 取得経路を agent socket に固定する
 grep -Fq 'unset GHTKN_GITHUB_TOKEN GHTKN_BACKEND GHTKN_TEXT_BACKEND_DIR' "$source_nix"
 # hikaevi の installation token cache は sandbox の gh が使う前提なので deny 対象外

@@ -844,6 +844,22 @@
             assert !(studio.launchd.agents ? browser-auth-approver);
             assert studio.dotfiles.browserAuth.bridge.enable && !air.dotfiles.browserAuth.bridge.enable;
             msA2.pkgs.writeText "browser-auth-tiers" "ok";
+          # DPAPI の保管値と解除 helper は WSL だけに置き、sandbox から読ませない
+          ghtkn-dpapi-wsl-only =
+            let
+              wslHome = self.homeConfigurations."hikae@wsl".config;
+              studio = self.homeConfigurations."hikae@mac-studio".config;
+              dir = wslHome.dotfiles.ghtkn.dpapi.dir;
+              sandboxOf = c: (builtins.fromJSON c.home.file.".config/claude/sandbox.json".text).sandbox;
+              fs = (sandboxOf wslHome).filesystem;
+              hasInfix = nixpkgs.lib.hasInfix;
+            in
+            assert wslHome.home.file ? "${dir}/ghtkn-unlock";
+            assert builtins.elem dir fs.denyRead && builtins.elem dir fs.denyWrite;
+            assert !studio.dotfiles.ghtkn.dpapi.enable;
+            assert !(builtins.any (hasInfix "ghtkn-dpapi") (builtins.attrNames studio.home.file));
+            assert !(builtins.any (hasInfix "ghtkn-dpapi") (sandboxOf studio).filesystem.denyRead);
+            msA2.pkgs.writeText "ghtkn-dpapi-wsl-only" "ok";
           launchd-audit = launchdAuditCheckFor "x86_64-linux";
           skills-audit = skillsAuditCheckFor "x86_64-linux";
           telemetry-scan = telemetryScanCheckFor "x86_64-linux";
