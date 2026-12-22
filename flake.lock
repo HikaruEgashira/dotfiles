@@ -77,6 +77,27 @@
         "type": "github"
       }
     },
+    "nix-ephemeral-runner": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1797953419,
+        "narHash": "sha256-DutKBM4oAE4/h5T2EU7fiQff6GkIgnn0DC+YvUG+bYY=",
+        "owner": "HikaruEgashira",
+        "repo": "nix-ephemeral-runner",
+        "rev": "dafb01daa4523ef64e8186b1c96fc4c98d7eefb4",
+        "type": "github"
+      },
+      "original": {
+        "owner": "HikaruEgashira",
+        "repo": "nix-ephemeral-runner",
+        "rev": "dafb01daa4523ef64e8186b1c96fc4c98d7eefb4",
+        "type": "github"
+      }
+    },
     "nixos-wsl": {
       "inputs": {
         "flake-compat": "flake-compat",
@@ -119,6 +140,7 @@
         "disko": "disko",
         "home-manager": "home-manager",
         "nix-darwin": "nix-darwin",
+        "nix-ephemeral-runner": "nix-ephemeral-runner",
         "nixos-wsl": "nixos-wsl",
         "nixpkgs": "nixpkgs",
         "treefmt-nix": "treefmt-nix"
