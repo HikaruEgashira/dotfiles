@@ -36,8 +36,8 @@ Nix flake + nix-darwin + home-manager で aarch64-darwin の環境を宣言管�
 - OS 設定・サービスなどに未反映の変更がある場合だけ darwin-rebuild を実行する。OS 適用を伴う switch は sandbox 外で実行する。
 - ユーザー層だけの反映には Home Manager の activationPackage を使い、OS 全体を適用しない。Mac Studio は `homeConfigurations."hikae@mac-studio".activationPackage` を使う。
 - root installer の追加・変更は darwin-rebuild、Aqua だけなら Home Manager を適用する。
-- docs / AGENTS.md / CI / tests だけの変更では switch しない。
-- 適用は `~/dotfiles` の main からだけ行う。worktree や並行 agent から activationPackage / switch を実行しない。同時に走った activation は互いの generation を上書きし、host の状態が最後に走った branch で決まる。
+- docs / この AGENTS.md / CI / tests だけの変更では switch しない。`modules/programs/harness/AGENTS.md` は各端末に配布されるので適用する。
+- 適用は `~/dotfiles` の main から行う。委任された agent が適用してもよい。同時に走った activation は互いの generation を上書きし、main にない変更を適用すると host に残る (#217)。
 
 ## 規約
 
