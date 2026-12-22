@@ -216,27 +216,52 @@ let
   ];
 
   # エージェントの gh は hikaevi[bot] の installation token で叩き、個人の 5,000/h を消費しない。
-  # 対象 owner は hikaevi の allowed_owners、-R/--repo を優先し、無ければ cwd の origin から引く。
+  # 対象 owner は hikaevi の config.hikaevi.json の allowed_owners。-R/--repo を優先し、無ければ cwd の origin から引く。
   # read-only 端末では書き込み可能な token を発行しない。
   # token 発行に失敗したとき・明示 GH_TOKEN があるときは個人認証のまま通す。
   ghWrapper = pkgs.writeShellScript "gh-hikaevi" ''
     set -eu
     real=${lib.escapeShellArg "${registry.ghWithGhtkn}/bin/gh"}
-    minter=${lib.escapeShellArg "${home}/ghq/github.com/HikaruEgashira/hikaevi/scripts/local-token.mjs"}
+    bun=${lib.escapeShellArg "${pkgs.bun}/bin/bun"}
+    hikaevi=${lib.escapeShellArg "${home}/ghq/github.com/HikaruEgashira/hikaevi"}
+    gypxy=${lib.escapeShellArg config.programs.gypxy.url}
+    owner_of() {
+      case "$1" in
+        https://*/*/*)
+          path=''${1#https://}
+          host=''${path%%/*}
+          [ "''${host##*@}" = github.com ] || return 0
+          path=''${path#*/} ;;
+        ssh://git@github.com/*/*) path=''${1#ssh://git@github.com/} ;;
+        git@github.com:*/*) path=''${1#git@github.com:} ;;
+        "$gypxy"/*/*) path=''${1#"$gypxy"/} ;;
+        *) return 0 ;;
+      esac
+      printf '%s\n' "''${path%%/*}"
+    }
     if ${
       lib.boolToString (!config.dotfiles.ghtkn.readonly)
-    } && [ -z "''${GH_TOKEN:-}" ] && [ -f "$minter" ]; then
-      owner=""
+    } && [ -z "''${GH_TOKEN:-}" ] && [ -f "$hikaevi/scripts/local-token.ts" ]; then
+      repo=""
       prev=""
       for a in "$@"; do
-        case "$prev" in -R|--repo) owner=''${a%%/*} ;; esac
-        case "$a" in --repo=*) r=''${a#--repo=}; owner=''${r%%/*} ;; esac
+        case "$prev" in -R|--repo) repo=$a ;; esac
+        case "$a" in --repo=*) repo=''${a#--repo=} ;; -R?*) repo=''${a#-R} ;; esac
         prev=$a
       done
-      [ -n "$owner" ] || owner=$(git remote get-url origin 2>/dev/null | sed -nE 's#^.*github\.com[:/]([^/]+)/.*$#\1#p')
+      case "$repo" in
+        "") owner=$(owner_of "$(git remote get-url origin 2>/dev/null || true)") ;;
+        *:*) owner=$(owner_of "$repo") ;;
+        github.com/*/*) owner=$(owner_of "https://$repo") ;;
+        */*/*) owner="" ;;
+        *) owner=''${repo%%/*} ;;
+      esac
       case "$owner" in
         HikaruEgashira|plenoai)
-          if token=$(node "$minter" "$owner" 2>/dev/null); then export GH_TOKEN="$token"; fi ;;
+          # bun は cwd の bunfig.toml と .env を読むため、作業中の repo ではなく hikaevi の checkout で実行する
+          if token=$(cd "$hikaevi" && HIKAEVI_CONFIG=config.hikaevi.json "$bun" --no-install scripts/local-token.ts "$owner" 2>/dev/null) && [ -n "$token" ]; then
+            export GH_TOKEN="$token"
+          fi ;;
       esac
     fi
     # 個人 token の 5,000/h を担当ごとに配る (gh-intel/hikaevi#1412)。installation token に逃げた呼び出しは数えない。
