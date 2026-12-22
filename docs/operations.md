@@ -494,15 +494,15 @@ tail -n5 ~/.cache/dotfiles-sync/metrics.jsonl             # 直近結果
 
 opencode v2 は background service (既定 `127.0.0.1:49374`) 経由で TUI を描画する。`~/.local/state/opencode/service.json` の `pid` が死んでいるのに、別の orphan `opencode serve --service` が port を掴んでいると、起動ごとに service 生成 → bind 失敗 → retry を繰り返し、TUI は空画面のまま返らない。
 
-interactive shell では `modules/programs/harness/opencode/preflight.sh` が `opencode` を包み、起動前に「`service.json` の pid は死んでいるのに port は LISTEN」の不一致を検出して orphan を落とし `service restart` するため、通常は手当て不要。同じ script を `~/.local/bin/opencode-health` として実行でき、launchd (`dev.egahika.opencode-service-health`) が毎日 09:05 に叩き、結果を `~/.cache/opencode-service-health.{log,err}` に残す。orphan が SIGTERM を無視した場合は SIGKILL に escalate し、それでも port が空かなければ TUI を起動せずエラーを返す。以下は preflight を無効化している場合や、PATH に `~/.local/bin` が無い script から `opencode run` を直接叩く場合の復旧手順。
+対話シェルの `opencode` と毎日 09:05 の `dev.egahika.opencode-service-health` は同じ preflight を使う。記録したポートが一致し、記録 PID の不在と単一の待受プロセスが `opencode serve --service` であることを確認できた場合に限り、SIGTERM を送り、終了後に service を再起動する。応答がないときは SIGKILL の前に再確認する。判定できないときは競合を報告して終了する。定期実行のログは `~/.cache/opencode-service-health.{log,err}` にある。
+
+`Managed service port 49374 ... already in use` が続く場合は、記録と実際の待受を照合する。`service status` が `stopped` でも別のアプリが使っている場合がある。
 
 ```bash
-lsof -nP -iTCP:49374 | grep LISTEN        # 掴んでいる pid を特定
-kill <pid>                                # orphan を落とす
-opencode service restart && opencode service status
+jq '{pid, port}' "${XDG_STATE_HOME:-$HOME/.local/state}/opencode/service.json"
+lsof -nP -iTCP:49374 -sTCP:LISTEN
+ps -ww -p <pid> -o comm= -o args=
 ```
-
-判定: `~/.local/share/opencode/log/opencode.log` に `Managed service port 49374 ... already in use` が連続していたらこれ。`opencode service status` が `stopped` でも port が埋まっていれば orphan 確定。
 
 ### 4.6 secret を rotate する
 

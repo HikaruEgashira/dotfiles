@@ -12,15 +12,14 @@ _opencode_recorded_pid() {
   local state
   state=$(_opencode_state_file)
   [ -r "$state" ] || return 1
-  sed -n 's/.*"pid"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$state" | head -n1
+  jq -ser --arg port "$_opencode_port" '
+    select(length == 1) | .[0] | select((.port | tostring) == $port) |
+    .pid | select(type == "number" and . > 1 and . == floor and . <= 2147483647)
+  ' "$state" 2>/dev/null
 }
 
 _opencode_listener_pids() {
   lsof -nP -t -iTCP:"$_opencode_port" -sTCP:LISTEN 2>/dev/null || true
-}
-
-_opencode_listener_pid() {
-  _opencode_listener_pids | head -n1
 }
 
 _opencode_pid_running() {
@@ -34,27 +33,32 @@ _opencode_pid_running() {
   return 0
 }
 
-_opencode_orphan_pids() {
-  local recorded pid found=0
-  recorded=$(_opencode_recorded_pid) || recorded=""
-  while IFS= read -r pid; do
-    [ -n "$pid" ] || continue
-    if [ "$pid" = "$recorded" ] && _opencode_pid_running "$pid"; then
-      continue
-    fi
-    found=1
-    printf '%s\n' "$pid"
-  done <<EOF
-$(_opencode_listener_pids)
-EOF
-  [ "$found" -eq 1 ]
+_opencode_recorded_dead() {
+  local pids
+  # kill -0 の失敗は権限不足でも起きる。プロセス一覧を取得できたときだけ不在を判定する。
+  pids=$(ps -ax -o pid= 2>/dev/null) || return 1
+  awk -v self="$$" -v recorded="$1" '
+    $1 == self { seen = 1 }
+    $1 == recorded { live = 1 }
+    END { exit !(seen && !live) }
+  ' <<<"$pids"
 }
 
-_opencode_orphan_pid() {
-  local pids
-  pids=$(_opencode_orphan_pids) || return 1
-  [ -n "$pids" ] || return 1
-  printf '%s\n' "$pids" | head -n1
+_opencode_service_listener() {
+  local executable args
+  case "$1" in '' | 0* | 1 | *[!0-9]*) return 1 ;; esac
+  executable=$(ps -p "$1" -o comm= 2>/dev/null) || return 1
+  [ "${executable##*/}" = opencode ] || return 1
+  args=$(ps -ww -p "$1" -o args= 2>/dev/null) || return 1
+  case "${args%% *}" in opencode | */opencode) ;; *) return 1 ;; esac
+  case "${args#* } " in "serve --service "*) return 0 ;; *) return 1 ;; esac
+}
+
+_opencode_stale_listener() {
+  [ "$(_opencode_recorded_pid)" = "$1" ] &&
+    _opencode_recorded_dead "$1" &&
+    [ "$(_opencode_listener_pids)" = "$2" ] &&
+    _opencode_service_listener "$2"
 }
 
 _opencode_wait_for_exit() {
@@ -75,37 +79,33 @@ _opencode_wait_for_exit() {
 }
 
 _opencode_preflight() {
-  local -a orphans=()
-  local pid
-  while IFS= read -r pid; do
-    [ -n "$pid" ] || continue
-    orphans+=("$pid")
-  done <<EOF
-$(_opencode_orphan_pids)
-EOF
-  [ "${#orphans[@]}" -gt 0 ] || return 0
-
-  for pid in "${orphans[@]}"; do
-    kill "$pid" 2>/dev/null || true
-  done
-  if ! _opencode_wait_for_exit 50 "${orphans[@]}"; then
-    # orphan が SIGTERM を無視しても port を解放させる
-    for pid in "${orphans[@]}"; do
-      kill -9 "$pid" 2>/dev/null || true
-    done
-    _opencode_wait_for_exit 20 "${orphans[@]}" || true
+  local recorded pid
+  pid=$(_opencode_listener_pids)
+  [ -n "$pid" ] || return 0
+  recorded=$(_opencode_recorded_pid) || recorded=""
+  if [ "$recorded" = "$pid" ] && _opencode_pid_running "$pid" && _opencode_service_listener "$pid"; then
+    return 0
+  fi
+  if [ -z "$recorded" ] || ! _opencode_stale_listener "$recorded" "$pid"; then
+    printf 'opencode: port %s conflict (recorded %s, listener %s); no signal sent\n' \
+      "$_opencode_port" "${recorded:-unknown}" "$pid" >&2
+    return 1
   fi
 
-  for pid in "${orphans[@]}"; do
-    if _opencode_pid_running "$pid"; then
-      printf 'opencode: stale service pid %s survived SIGKILL (port %s)\n' "$pid" "$_opencode_port" >&2
+  kill "$pid" 2>/dev/null || return 1
+  if ! _opencode_wait_for_exit 50 "$pid"; then
+    if ! _opencode_stale_listener "$recorded" "$pid"; then
+      printf 'opencode: stale service no longer confirmed (pid %s); skipping SIGKILL\n' "$pid" >&2
       return 1
     fi
-  done
+    kill -9 "$pid" 2>/dev/null || return 1
+    _opencode_wait_for_exit 20 "$pid" || return 1
+  fi
 
-  printf 'opencode: removed stale service on port %s (pid %s)\n' \
-    "$_opencode_port" "${orphans[*]}" >&2
-  command opencode service restart >/dev/null 2>&1 || true
+  [ -z "$(_opencode_listener_pids)" ] || return 1
+  [ "$(_opencode_recorded_pid)" = "$recorded" ] && _opencode_recorded_dead "$recorded" || return 1
+  printf 'opencode: removed stale service on port %s (pid %s)\n' "$_opencode_port" "$pid" >&2
+  command opencode service restart >/dev/null 2>&1 || return 1
   _opencode_repaired=1
 }
 
