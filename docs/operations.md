@@ -248,7 +248,7 @@ mac-studio の sudo は、macbook-air の Secure Enclave にある鍵で署名�
 | 鍵 (macbook-air)   | Secretive が Secure Enclave に鍵を作り、署名ごとに Touch ID を要求する | `modules/darwin/native-apps.nix` (`dotfiles.secretive`)      |
 | 転送 (macbook-air) | `mac-studio` だけに `ForwardAgent <Secretive socket>` を付ける         | `modules/programs/ssh.nix` (`dotfiles.ssh.sudoAgentForward`) |
 | mac-studio         | `sudo_local` に `pam_rssh`、その後に `pam_tid`                         | `modules/darwin/sudo-agent-auth.nix`                         |
-| 信頼する公開鍵     | 1 行 1 鍵                                                              | `keys/sudo-agent.pub`                                        |
+| 信頼する公開鍵     | 1 行 1 鍵                                                              | mac-studio の `/etc/ssh/air-studio-sudo.pub` (GitHub に置かない) |
 
 鍵に Secretive を使う理由: macOS の FIDO 系鍵 (`ecdsa-sk`) は外部 authenticator を前提にしており、Secure Enclave で使うには Apple 版 ssh 専用の middleware が要る。このリポジトリは nixpkgs の openssh を使うため、その middleware を使えない。Secretive は agent として動くので ssh の実装に依存せず、鍵ごとに「署名のたびに認証」を強制できる。
 
@@ -261,7 +261,7 @@ nixpkgs の `pam_rssh` は nixpkgs の openpam にリンクしている。macOS 
 初回の手順:
 
 1. macbook-air: `nix run .#switch` で Secretive を入れる。Secretive を起動し、"Require authentication" を有効にした鍵を作る。
-2. 公開鍵を `keys/sudo-agent.pub` に追記して push する。
+2. 公開鍵は mac-studio の `/etc/ssh/air-studio-sudo.pub` にだけ置き、GitHub には送らない (2026-12-19 の所有者の決定)。`pam_rssh` はまだこのファイルを読まない (#527)。
 3. mac-studio: `ssh mac-studio` してから `cd ~/dotfiles && git pull && nix run .#switch`。ここでもパスワードを入力する。
 4. 確認: macbook-air から `ssh mac-studio sudo -k true` が Touch ID だけで通ること、`ssh ms-a2 sudo -k true` がパスワードを求めることを確かめる。
 
