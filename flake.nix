@@ -314,7 +314,7 @@
           known=${known}
           export PATH=${pkgs.bash}/bin:${pkgs.coreutils}/bin:${pkgs.gawk}/bin:${pkgs.gnugrep}/bin
           exec ${pkgs.bash}/bin/bash ${./scripts/launchd-audit.sh} \
-            "$known" /bin/launchctl ${./scripts/check-launchd-labels.sh}
+            "$known" /bin/launchctl ${./scripts/check-launchd-labels.sh} /usr/bin/plutil
         '';
       launchdAuditAppFor =
         system:

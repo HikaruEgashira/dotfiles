@@ -102,4 +102,23 @@ linux host では launchd の代わりに Home Manager が systemd user service 
 
 `nix run .#launchd-audit` は user domain の非 Apple agent を許容リストと突き合わせ、未知のラベルを `UNKNOWN` として報告し exit 1 する。Home Manager の有効な `launchd.agents` からラベルを取得し、外部ツールの固定ラベルは `flake.nix` に列挙する。この表の編集だけでは許容リストは変わらない。
 
+未知のラベルには、plist のパス (`plist:`) と実行ファイル (`program:`、`Program` または `ProgramArguments` の先頭) を続けて表示する。`EnvironmentVariables` と 2 番目以降の引数は secret を含みうるため表示しない。取得できない項目は `unavailable (理由)` と表示し、監査を続ける。
+
+```text
+  UNKNOWN  com.example.agent
+           plist: /Users/hikae/Library/LaunchAgents/com.example.agent.plist
+           program: /Applications/Example.app/Contents/MacOS/agent
+```
+
+### 未知のラベルの導入元を調べる
+
+1. `plist:` の場所を見る。`~/Library/LaunchAgents` は本人の権限で動く app や CLI、`/Library/LaunchAgents` は管理者権限の installer、`.app` の中はその app が置いたものである可能性が高い。`(submitted by ...)` は plist ファイルを持たず、表示された process が登録した job を示す。
+2. `program:` の場所を見る。
+   - `/nix/store/` は Nix 由来である。Home Manager の宣言 (`modules/programs/`) と、過去の generation の残りを確認する。
+   - `.app` の中は `codesign -dv --verbose=2 <program>` の `Identifier` と `TeamIdentifier` で提供元を確認する。
+   - `/Library` や `/usr/local` は `pkgutil --file-info <program>` で導入した pkg を確認する。
+   - `/bin/sh` などの汎用 interpreter だけでは判断できない。plist を手元で開いて引数を確認し、secret を含みうる内容を Issue やログに貼らない。
+3. `unavailable` のときは `~/Library/LaunchAgents` と `/Library/LaunchAgents` を `grep -l <label>` で探す。
+4. 導入元が分かったら、必要な job は宣言または `flake.nix` の許容リストとこの文書の表に加え、不要な job は導入元の手順で撤去する。
+
 動的ラベルは `com.superlogical.rex.server.` / `dev.herdr.server.` に続く空でない suffix だけを許容する。SSH の 4 ラベルは `modules/programs/ssh.nix` の宣言から自動導出する。`net.tunnelblick.launcher` は撤去済みのため許容しない。ラベル判定は `bash tests/launchd-labels.sh` でサービスに触れず検証できる。
