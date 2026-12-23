@@ -19,7 +19,6 @@ let
   # activation で floating install しない
   # pin の正本は CI が lockfile と npm audit signatures で検証する pi-npm/package.json
   pinnedNpmExtensions = (lib.importJSON ./pi-npm/package.json).dependencies;
-  npmPkgs = lib.attrNames pinnedNpmExtensions;
   extensionsUpdate = pkgs.writeShellScript "pi-extensions-update" ''
     set -eu
     export PATH=${
@@ -32,23 +31,9 @@ let
     # npm.flatt.tech を指すとトークン失効時に 401 で落ちるため、このジョブは public registry に固定する
     export NPM_CONFIG_REGISTRY=https://registry.npmjs.org/
 
-    # pin 済み git ref をその sha へ reset するだけ（追従はしない）
-    pi update --extensions
-
-    npm install ${
-      lib.concatStringsSep " " (lib.mapAttrsToList (pkg: v: "'${pkg}@${v}'") pinnedNpmExtensions)
-    } \
-      --prefix "${npmRoot}" --save-exact --legacy-peer-deps >/dev/null
-
-    for pkg in ${lib.concatMapStringsSep " " (pkg: "'${pkg}'") npmPkgs}; do
-      version=$(jq -r .version "${npmRoot}/node_modules/$pkg/package.json")
-      tmp=$(mktemp)
-      jq --arg src "npm:$pkg" --arg pin "npm:$pkg@$version" \
-        '.packages |= map(if type == "string" and (. == $src or startswith($src + "@")) then $pin else . end)' \
-        "${settingsPath}" >"$tmp"
-      mv "$tmp" "${settingsPath}"
-      echo "$pkg pinned to $version"
-    done
+    exec ${pkgs.runtimeShell} ${./pi/extensions-update.sh} "${settingsPath}" "${npmRoot}" ${
+      lib.escapeShellArgs (lib.mapAttrsToList (pkg: v: "${pkg}@${v}") pinnedNpmExtensions)
+    }
   '';
 in
 (import ../../../lib/hm-managed-files.nix { inherit pkgs lib; }).files "Pi" [

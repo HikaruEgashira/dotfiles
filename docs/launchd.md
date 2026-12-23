@@ -47,7 +47,7 @@ nix run ~/dotfiles#launchd-audit                        # 野良 agent の検知
 
 Mac Studio では `flake.nix` の `mkStudioHome` が `claude-otel.nix` を無効にするため、`dev.egahika.claude-otel-collector` と `dev.egahika.claude-otel-refresh` は起動しない。
 
-npm extension の固定版は `modules/programs/harness/pi-npm/package.json` の `dependencies` にある。`pi-extensions-update` は `--save-exact` でその版をインストールし、`~/.pi/agent/settings.json` に反映する。git extension (ponytail) は `pi update --extensions` で設定済みの SHA に戻す。版を更新するときは npm の依存定義と lockfile、または git の SHA を変更する。
+npm extension の固定版は `modules/programs/harness/pi-npm/package.json` の `dependencies` にある。`pi-extensions-update` は `--save-exact` でその版をインストールし、`~/.pi/agent/settings.json` の `packages` に登録済みの項目へ反映する。`packages` が無い端末では設定を変えず、extension も登録しない。git extension (ponytail) は `pi update --extensions` で設定済みの SHA に戻す。版を更新するときは npm の依存定義と lockfile、または git の SHA を変更する。
 
 twg / Rex は binary が自己更新するため home-manager に持たせない（持たせるとツール更新のたびにパスがずれ、plist を書き戻して綱引きになる）。`nix run .#launchd-audit` の許容リストに含めて drift として扱わない。
 
