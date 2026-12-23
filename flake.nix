@@ -947,6 +947,15 @@
               ]);
             assert !(msA2Services ? ghtkn-unlock);
             msA2.pkgs.writeText "ghtkn-unlock-unit" "ok";
+          # fetch.prune は `git fetch origin main:refs/remotes/origin/main` で origin/main を消す (tests/git-fetch-prune.sh)
+          git-no-fetch-prune =
+            let
+              homes = map (h: h.config) (builtins.attrValues self.homeConfigurations) ++ [
+                msA2.config.home-manager.users.hikae
+              ];
+            in
+            assert builtins.all (c: !(c.programs.git.iniContent.fetch.prune or false)) homes;
+            msA2.pkgs.writeText "git-no-fetch-prune" "ok";
           launchd-audit = launchdAuditCheckFor "x86_64-linux";
           skills-audit = skillsAuditCheckFor "x86_64-linux";
           telemetry-scan = telemetryScanCheckFor "x86_64-linux";
