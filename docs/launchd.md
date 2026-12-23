@@ -51,6 +51,16 @@ npm extension の固定版は `modules/programs/harness/pi-npm/package.json` の
 
 twg / Rex は binary が自己更新するため home-manager に持たせない（持たせるとツール更新のたびにパスがずれ、plist を書き戻して綱引きになる）。`nix run .#launchd-audit` の許容リストに含めて drift として扱わない。
 
+次の agent は別 repository の install script が `~/Library/LaunchAgents` に登録する。plist はその checkout のパスを含むため home-manager に持たせず、`flake.nix` の許容リストに完全一致で載せる。撤去は導入元の手順で行う。
+
+| Label                                | 導入元                                                                                     | 起動                                   | 用途                                                         |
+| ------------------------------------ | ------------------------------------------------------------------------------------------ | -------------------------------------- | ------------------------------------------------------------ |
+| `dev.parsentry.discover`             | HikaruEgashira/parsentry の `scripts/install-launchd.sh` (`launchd/discover.plist.in`)     | 10 分毎 + login + `scopes.yaml` 変更時 | 期限が来た scope を調べ、scan 候補を下書きにする             |
+| `dev.parsentry.web`                  | HikaruEgashira/parsentry の `scripts/install-launchd.sh` (`launchd/web.plist.in`)          | `127.0.0.1:8766` への接続時            | parsentry の画面を必要なときだけ起動する                     |
+| `dev.egahika.ledger.reviewctl-serve` | HikaruEgashira/ledger の `scripts/install-launchd.sh` (`launchd/reviewctl-serve.plist.in`) | 常駐                                   | ledger の画面 (`127.0.0.1:8765`) と、同期・poller の定期実行 |
+
+ledger のラベルの前半 (`dev.egahika.ledger`) は、端末の `config/config.toml` (git 管理外) の `launchd_label_prefix` で決まる。prefix を変えたら許容リストも直す。
+
 GUI アプリが登録する background item は次のとおり（app 側が管理、手動操作対象外）。
 
 | Label                                             | 由来                   |
