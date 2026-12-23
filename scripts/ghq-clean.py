@@ -611,6 +611,24 @@ def inspect(
     return rows, linked_count, nonrepo_count
 
 
+def prune_candidates(rows: list[Row], days: int, allow_unpushed: bool = False) -> list[Row]:
+    result = []
+    for row in rows:
+        if row.state == "candidate":
+            # A stale tracking ref hides commits that no longer exist on the remote from the local-only count.
+            try:
+                command_text(["git", "-C", str(row.local.path), "fetch", "--quiet", "--prune", "origin"], timeout=120)
+            except ScanError as exc:
+                row = Row(row.local, row.metadata, "unknown", f"cannot prune tracking refs: {exc}")
+            else:
+                local = snapshot_repo(row.local.path)
+                row = inspect_row(local, row.metadata, days, int(time.time()), allow_unpushed=allow_unpushed)
+            if row.state != "candidate":
+                print(f"{row.state}: {row.local.slug or 'origin-unknown'} path={row.local.path} reason={row.reason}")
+        result.append(row)
+    return result
+
+
 def fingerprint(local: LocalState) -> tuple:
     return (
         str(local.path),
@@ -785,6 +803,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     print_rows(rows, linked_count, nonrepo_count)
     if args.apply:
+        rows = prune_candidates(rows, args.days, args.allow_unpushed)
         return apply_rows(
             rows, args.ghq_root, args.days, args.cache_ttl_hours * 3600, args.cache, allow_unpushed=args.allow_unpushed
         )
