@@ -293,6 +293,9 @@
           "now.typeless.desktop.ShipIt"
           "us.zoom.updater"
           "us.zoom.updater.login.check"
+          "dev.parsentry.discover"
+          "dev.parsentry.web"
+          "dev.egahika.ledger.reviewctl-serve"
         ];
       launchdAuditScriptFor =
         system:
