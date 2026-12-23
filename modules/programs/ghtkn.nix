@@ -6,7 +6,7 @@
 # refresh token は agent backend でしか使えないため、8h 毎の device flow を避けて
 # 自動更新するには agent を launchd で常駐させ、login 後に 1 回 unlock する。
 # unlock は passphrase を永続化しない設計なので `ghtkn agent unlock --enable-refresh` を手で実行する。
-# WSL だけは dpapi.enable で、Windows の DPAPI で暗号化した passphrase から解除する helper を置く。
+# WSL だけは dpapi.enable で、Windows の DPAPI で暗号化した passphrase から agent の起動ごとに自動で解除する。
 # linux (WSL) は root が容易に取れる環境なので refresh token を有効化しない (ghauth.sh)。
 #
 # App の階層 (docs/security/threat-model.md F7):
@@ -55,6 +55,15 @@ let
     GHTKN_AGENT_KEY = opsKey;
     GHTKN_APP = opsAppName;
   };
+  # After= は process の起動しか待たず、VM 再起動後は古い socket file も残るので、応答するまで待つ
+  waitForAgent = pkgs.writeShellScript "ghtkn-wait-agent" ''
+    for _ in {1..30}; do
+      ${pkgs.ghtkn}/bin/ghtkn info 2>/dev/null | ${pkgs.jq}/bin/jq -e '.agent.running' >/dev/null 2>&1 && exit 0
+      ${pkgs.coreutils}/bin/sleep 1
+    done
+    echo "ghtkn-unlock: ghtkn agent did not start listening. ghauth still unlocks by hand" >&2
+    exit 1
+  '';
   agentFor = label: log: env: {
     enable = true;
     config = {
@@ -152,6 +161,23 @@ in
           --store ${lib.escapeShellArg "${cfg.dpapi.dir}/passphrase.dpapi"} \
           "$@"
       '';
+
+      # default.target に入れると oneshot の完了まで login が待つので、agent からだけ wants する。
+      # Wants は失敗を伝播しない。RemainAfterExit を付けないので agent の再起動でも解除し直す
+      systemd.user.services.ghtkn-unlock = {
+        Unit = {
+          Description = "Unlock ghtkn agent with the DPAPI-protected passphrase";
+          After = [ "ghtkn-agent.service" ];
+        };
+        Service = {
+          Type = "oneshot";
+          ExecStartPre = "${waitForAgent}";
+          ExecStart = "${cfg.dpapi.dir}/ghtkn-unlock unlock";
+          # oneshot の既定は無期限。helper 自身の timeout (復号 60 秒 + 解除 60 秒) と待機より長くする
+          TimeoutStartSec = 180;
+        };
+        Install.WantedBy = [ "ghtkn-agent.service" ];
+      };
     })
 
     (lib.mkIf (cfg.ops.enable && pkgs ? ghtkn) {
