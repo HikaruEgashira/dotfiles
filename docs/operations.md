@@ -262,7 +262,7 @@ nixpkgs の `pam_rssh` は nixpkgs の openpam にリンクしている。macOS 
 
 1. Air は §6 で Secretive を導入する。Studio で `grep pam_rssh /etc/pam.d/sudo_local` を実行し、参照先が `/etc/ssh/air-studio-sudo.pub` か確認する。旧パスのまま、または設定がなければ、[来歴検証](#反映前の来歴検証) を経て Studio に main を適用する。初回は Studio のパスワードを使える。
 2. Air の Secretive で来歴鍵とは別の sudo 専用鍵を作り、Require Authentication を有効にする。Studio の手元か既存の管理セッションで `sudo -e /etc/ssh/air-studio-sudo.pub` を開き、専用鍵の公開鍵を 1 行追加する。ファイルは root 所有で一般ユーザーから書き込めない状態にする。登録先は Studio 内だけで、GitHub には送らない (2026-12-19 の所有者の決定)。Nix はこのファイルを管理しない。
-3. Air から `ssh -t mac-studio 'ssh-add -l'` で新鍵の指紋が見えることを確かめ、`ssh -t mac-studio 'sudo -k true'` を実行する。Air の Secretive に**新しい sudo 鍵**の認証要求が出て、Touch ID で成功することを確かめる。旧鍵の要求は拒否する。パスワードでの成功は新鍵の確認にはならない。転送鍵が見えない場合は Air の `ssh -G mac-studio` の `forwardagent` と Studio の SSH セッションの `SSH_AUTH_SOCK` を調べる。`modules/programs/ssh.nix` の `zsh.envExtra` で Studio のローカル agent に切り替わっていれば、転送鍵に届かない。旧鍵を外さずにパスワードで管理を続ける。
+3. Air から `ssh -t mac-studio 'ssh-add -l'` で新鍵の指紋が見えることを確かめ、`ssh -t mac-studio 'sudo -k true'` を実行する。Air の Secretive に**新しい sudo 鍵**の認証要求が出て、Touch ID で成功することを確かめる。旧鍵の要求は拒否する。パスワードでの成功は新鍵の確認にはならない。転送鍵が見えない場合は Air の `ssh -G mac-studio` の `forwardagent` と Studio の SSH セッションの `SSH_AUTH_SOCK` を調べる。`modules/programs/ssh.nix` は、SSH セッションで転送 socket が存在する間だけ `SSH_AUTH_SOCK` を残し、転送が無いか切れていれば Studio のローカル agent に切り替える。`~/.local/state/ssh-agent.sock` を指していれば転送が届いていないか、修正前の Home Manager 設定のままなので、旧鍵を外さずにパスワードで管理を続ける。
 4. 交換時は確認後に旧鍵の行だけを外し、新しい SSH セッションで再確認する。撤回時も対象の行だけを外す。`pam_rssh` は sudo 認証時にファイルを読むので公開鍵の変更だけなら switch も agent の再起動も不要。ファイルが空か存在しない場合は Touch ID とパスワードへ進む。Air の `ssh -G ms-a2` では `forwardagent no` を確認する。
 
 ### 3.2 cachix substituter を実効化

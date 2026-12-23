@@ -624,6 +624,41 @@
             ${pkgs.pi-coding-agent}/lib/node_modules/pi-monorepo/dist/core/skills.js
           touch "$out"
         '';
+      # Studio 用に生成した zsh の起動ファイルを隔離した HOME で読み、転送 socket の扱いを確かめる
+      sshForwardedAgentCheckFor =
+        system:
+        let
+          pkgs = pkgsFor system;
+          inherit (nixpkgs) lib;
+          studio = self.homeConfigurations."hikae@mac-studio".config;
+          airSsh = self.homeConfigurations.hikae.config.programs.ssh.settings;
+          sudoers = self.darwinConfigurations.mac-studio.config.security.sudo.extraConfig;
+          sessionVars = studio.home.sessionVariablesPackage;
+          # darwin の derivation を Linux で build しないよう、context を外して本文だけを使う
+          plain = builtins.unsafeDiscardStringContext;
+          startupFile =
+            name:
+            pkgs.writeText "studio-${name}" (
+              builtins.replaceStrings
+                [ (plain "${sessionVars}/etc/profile.d/hm-session-vars.sh") ]
+                [ "$HOME/hm-session-vars.sh" ]
+                (plain studio.home.file."./.${name}".text)
+            );
+          forwardsAgent = lib.filter (n: airSsh.${n}.data ? ForwardAgent) (builtins.attrNames airSsh);
+        in
+        assert forwardsAgent == [ "mac-studio" ];
+        assert lib.hasInfix ''env_keep += "SSH_AUTH_SOCK"'' sudoers;
+        assert !(lib.hasInfix "SSH_AUTH_SOCK" studio.home.file."./.zshrc".text);
+        pkgs.runCommand "ssh-forwarded-agent-test" { } ''
+          mkdir home
+          cp ${startupFile "zshenv"} home/.zshenv
+          cp ${startupFile "zprofile"} home/.zprofile
+          cp ${pkgs.writeText "studio-hm-session-vars" (plain sessionVars.text)} home/hm-session-vars.sh
+          ${pkgs.bash}/bin/bash ${./tests/ssh-forwarded-agent.sh} ${pkgs.zsh}/bin/zsh "$PWD/home" \
+            ${lib.escapeShellArg "${studio.home.homeDirectory}/.local/state/ssh-agent.sock"} \
+            ${lib.escapeShellArg studio.home.sessionVariables.SSH_SIGN_AUTH_SOCK}
+          touch "$out"
+        '';
       launchdAuditCheckFor =
         system:
         let
@@ -883,6 +918,7 @@
           launchd-audit = launchdAuditCheckFor "x86_64-linux";
           skills-audit = skillsAuditCheckFor "x86_64-linux";
           telemetry-scan = telemetryScanCheckFor "x86_64-linux";
+          ssh-forwarded-agent = sshForwardedAgentCheckFor "x86_64-linux";
           aqua-policy = aquaPolicyCheckFor "x86_64-linux";
           build = (mkHome "x86_64-linux" "ms-a2").activationPackage;
           formatting = (treefmtFor "x86_64-linux").config.build.check self;
@@ -901,6 +937,7 @@
           launchd-audit = launchdAuditCheckFor "aarch64-darwin";
           skills-audit = skillsAuditCheckFor "aarch64-darwin";
           telemetry-scan = telemetryScanCheckFor "aarch64-darwin";
+          ssh-forwarded-agent = sshForwardedAgentCheckFor "aarch64-darwin";
           aqua-policy = aquaPolicyCheckFor "aarch64-darwin";
           "xdg-entries-guards" = xdgGuardCheckFor "aarch64-darwin";
           "darwin-eval" = darwinEvalCheckFor "aarch64-darwin";

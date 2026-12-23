@@ -15,6 +15,13 @@ let
   signAgentSocket = "${home}/.local/state/ssh-sign-agent.sock";
   secretiveSocket = "${home}/Library/Containers/com.maxgoedjen.Secretive.SecretAgent/Data/socket.ssh";
 
+  # SSH で転送された socket は sudo (pam_rssh) が使うので残す。転送が切れて socket が無ければローカルの agent に戻す。
+  # sandbox wrapper が署名 socket を指定して起動した shell でも上書きしない
+  selectAuthSock = ''
+    { [ -n "''${SSH_CONNECTION-}" ] && [ -S "''${SSH_AUTH_SOCK-}" ]; } ||
+      [ "''${SSH_AUTH_SOCK-}" = ${lib.escapeShellArg signAgentSocket} ] || export SSH_AUTH_SOCK=${lib.escapeShellArg agentSocket}
+  '';
+
   # agent と ssh-add の起動順は保証されないので、agent が接続を受け付けるまで待つ。
   # 再起動前の stale socket も -S は真になるため、`ssh-add -l` の exit 2 (接続不可) で判定する
   addKey =
@@ -97,7 +104,8 @@ in
     );
 
     home.sessionVariables.SSH_SIGN_AUTH_SOCK = signAgentSocket;
-    home.sessionVariables.SSH_AUTH_SOCK = agentSocket;
+    # sessionVariables は無条件に export するので、転送 socket を残す判定ごと書く
+    home.sessionVariablesExtra = selectAuthSock;
 
     # 鍵ファイルへのフォールバックを潰し、接続も署名も agent だけを見るようにする
     programs.ssh = {
@@ -158,10 +166,7 @@ in
       };
     };
 
-    # hm-session-vars は login shell では読まれないため、envExtra でも同じ値を固定する。
-    # sandbox wrapper が署名 socket を指定して起動した shell では上書きしない
-    programs.zsh.envExtra = lib.mkAfter ''
-      [ "''${SSH_AUTH_SOCK-}" = ${lib.escapeShellArg signAgentSocket} ] || export SSH_AUTH_SOCK=${lib.escapeShellArg agentSocket}
-    '';
+    # hm-session-vars は親 shell で読み込み済みなら何もしないため、envExtra でも同じ判定をする
+    programs.zsh.envExtra = lib.mkAfter selectAuthSock;
   };
 }
