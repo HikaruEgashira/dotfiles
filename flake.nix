@@ -915,6 +915,35 @@
             assert !(builtins.any (hasInfix "ghtkn-dpapi") (builtins.attrNames studio.home.file));
             assert !(builtins.any (hasInfix "ghtkn-dpapi") (sandboxOf studio).filesystem.denyRead);
             msA2.pkgs.writeText "ghtkn-dpapi-wsl-only" "ok";
+          # agent の後に 1 回だけ解除し、失敗や待機が agent の起動と login を妨げない
+          ghtkn-unlock-unit =
+            let
+              wslHome = self.homeConfigurations."hikae@wsl".config;
+              inherit (wslHome.systemd.user) services;
+              agent = services.ghtkn-agent;
+              unlock = services.ghtkn-unlock;
+              agentUnit = "ghtkn-agent.service";
+              unlockUnit = "ghtkn-unlock.service";
+              msA2Services = msA2.config.home-manager.users.hikae.systemd.user.services;
+            in
+            assert unlock.Unit.After == [ agentUnit ];
+            assert unlock.Install.WantedBy == [ agentUnit ];
+            assert unlock.Service.Type == "oneshot";
+            assert unlock.Service ? ExecStartPre && unlock.Service ? TimeoutStartSec;
+            assert !(unlock.Service ? Restart) && !(unlock.Service ? RemainAfterExit);
+            assert
+              nixpkgs.lib.toList unlock.Service.ExecStart == [
+                "${wslHome.dotfiles.ghtkn.dpapi.dir}/ghtkn-unlock unlock"
+              ];
+            assert agent.Install.WantedBy == [ "default.target" ];
+            assert
+              !(builtins.any (k: builtins.elem unlockUnit (nixpkgs.lib.toList (agent.Unit.${k} or [ ]))) [
+                "Requires"
+                "BindsTo"
+                "After"
+              ]);
+            assert !(msA2Services ? ghtkn-unlock);
+            msA2.pkgs.writeText "ghtkn-unlock-unit" "ok";
           launchd-audit = launchdAuditCheckFor "x86_64-linux";
           skills-audit = skillsAuditCheckFor "x86_64-linux";
           telemetry-scan = telemetryScanCheckFor "x86_64-linux";
