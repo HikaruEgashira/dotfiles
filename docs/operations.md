@@ -882,6 +882,8 @@ remote metadata は最大25 repository slugを1 GraphQL requestにまとめ、ow
 ~/dotfiles/scripts/ghq-clean.py --apply --allow-unpushed
 ```
 
+`--apply` は確認の前に各候補で `git fetch --prune origin` を実行し、remote で消えた branch の追跡参照を掃除してから local-only commit を数え直す。`fetch.prune` の設定には依存しない。fetch に失敗した clone は候補から外す。dry-run は fetch しないため、古い追跡参照が残る clone を候補に含むことがある。
+
 `--apply` は実行直前に対象 remote metadata、local HEAD/ref OID、dirty/worktree 状態を再検証し、候補数の確認入力を要求する。bundle / backup は作らず、削除した local-only commit 数を結果に記録する。
 
 gh extension の symlink が dangling になった時の復旧は 4.8。

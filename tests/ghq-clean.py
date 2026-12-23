@@ -181,6 +181,44 @@ class GhqCleanTest(unittest.TestCase):
         self.assertEqual(row.state, "protected")
         self.assertEqual(len(state.linked_worktrees), 1)
 
+    def test_apply_prunes_deleted_remote_branch_without_fetch_prune(self) -> None:
+        mirror = self.base / "mirrors" / "example-sample"
+        origin = "https://github.com/example/sample.git"
+        git(self.repo, "switch", "--quiet", "-c", "feature")
+        env = os.environ | {"GIT_AUTHOR_DATE": "946684800 +0000", "GIT_COMMITTER_DATE": "946684800 +0000"}
+        git(self.repo, "commit", "--quiet", "--allow-empty", "-m", "only here", env=env)
+        git(self.repo, "remote", "set-url", "origin", str(mirror))
+        git(self.repo, "push", "--quiet", "--set-upstream", "origin", "feature")
+        git(self.repo, "remote", "set-url", "origin", origin)
+        git(self.repo, "config", "fetch.prune", "false")
+        git(mirror, "update-ref", "-d", "refs/heads/feature")
+
+        rewrite = ["-c", f"url.{mirror}.insteadOf={origin}"]
+        git(self.repo, *rewrite, "fetch", "--quiet", "origin")
+        row = ghq_clean.inspect_row(ghq_clean.snapshot_repo(self.repo), self.metadata(archived=True), 14, 2_000_000_000)
+        self.assertEqual(row.state, "candidate")
+
+        real_command = ghq_clean.command
+
+        def local_fetch(argv, timeout=30):
+            return real_command([argv[0], *rewrite, *argv[1:]] if "fetch" in argv else argv, timeout)
+
+        with patch.object(ghq_clean, "inspect", return_value=([row], 0, 0)), \
+             patch.object(ghq_clean, "command", side_effect=local_fetch), \
+             patch.object(ghq_clean, "apply_rows", return_value=0) as apply:
+            ghq_clean.main(["--apply", "--ghq-root", str(self.ghq), "--cache", str(self.cache)])
+        [pruned] = apply.call_args.args[0]
+        self.assertEqual((pruned.state, pruned.reason), ("protected", "local_only_commits=1"))
+        self.assertNotIn(b"origin/feature", git(self.repo, "for-each-ref", "refs/remotes"))
+        self.assertIn(b"origin/main", git(self.repo, "for-each-ref", "refs/remotes"))
+
+    def test_failed_prune_is_not_a_candidate(self) -> None:
+        git(self.repo, "config", "url./nonexistent/.insteadOf", "https://github.com/")
+        row = ghq_clean.Row(ghq_clean.snapshot_repo(self.repo), self.metadata(archived=True), "candidate", "remote archived")
+        [failed] = ghq_clean.prune_candidates([row], 14)
+        self.assertEqual(failed.state, "unknown")
+        self.assertIn("cannot prune tracking refs", failed.reason)
+
     def test_unpushed_work_protects_candidate_unless_explicitly_allowed(self) -> None:
         meta = self.metadata(archived=True)
         pushed = ghq_clean.snapshot_repo(self.repo)
@@ -213,6 +251,7 @@ class GhqCleanTest(unittest.TestCase):
         local = ghq_clean.snapshot_repo(self.repo)
         row = ghq_clean.Row(local, self.metadata(archived=True), "candidate", "remote archived")
         with patch.object(ghq_clean, "inspect", return_value=([row], 0, 0)) as inspect, \
+             patch.object(ghq_clean, "prune_candidates", side_effect=lambda rows, *_: rows), \
              patch.object(ghq_clean, "apply_rows", return_value=0) as apply:
             status = ghq_clean.main(["--apply", "--allow-unpushed", "--ghq-root", str(self.ghq), "--cache", str(self.cache)])
         self.assertEqual(status, 0)
