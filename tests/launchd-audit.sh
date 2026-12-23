@@ -26,6 +26,27 @@ MOCK
 {
   printf '#!%s\n' "$BASH"
   cat <<'MOCK'
+if [ "$1" = print ]; then
+  [ "$#" -eq 2 ] || exit 64
+  case "$2" in
+  "gui/$UID/com.example.unexpected") plist=$launchdAuditTestTmp/arguments.plist ;;
+  "gui/$UID/com.example.program") plist=$launchdAuditTestTmp/program.plist ;;
+  "user/$UID/com.example.user-domain") plist=$launchdAuditTestTmp/program.plist ;;
+  "gui/$UID/com.example.missing-plist") plist=$launchdAuditTestTmp/missing.plist ;;
+  "gui/$UID/com.example.no-program") plist=$launchdAuditTestTmp/no-program.plist ;;
+  "gui/$UID/com.example.submitted") plist='(submitted by Example.1)' ;;
+  "gui/$UID/com.example.no-path") plist= ;;
+  *)
+    printf 'Could not find service\n'
+    exit 113
+    ;;
+  esac
+  printf '%s = {\n\tactive count = 1\n' "$2"
+  [ -z "$plist" ] || printf '\tpath = %s\n' "$plist"
+  printf '\targuments = {\n\t\t/opt/example/bin/agent\n\t\t--token=SECRET_ARG\n\t}\n'
+  printf '\tenvironment = {\n\t\tTOKEN => SECRET_ENV\n\t}\n}\n'
+  exit 0
+fi
 printf '%s\n' "$@" >"$launchdAuditTestTmp/launchctl-args"
 [ "$#" -eq 1 ] && [ "$1" = list ] || exit 64
 case "$LAUNCHD_AUDIT_MODE" in
@@ -72,7 +93,10 @@ case "$LAUNCHD_AUDIT_MODE" in
     done <"$launchdAuditTestTmp/known-labels"
     ;;
   unknown)
-    printf 'PID Status Label\n1 0 com.example.unexpected\n'
+    printf 'PID Status Label\n'
+    for name in unexpected program user-domain missing-plist no-program submitted no-path gone; do
+      printf '1 0 com.example.%s\n' "$name"
+    done
     ;;
   *)
     exit 65
@@ -80,7 +104,24 @@ case "$LAUNCHD_AUDIT_MODE" in
 esac
 MOCK
 } >"$tmp/fake-launchctl"
-chmod +x "$tmp/fake-uname" "$tmp/fake-date" "$tmp/fake-launchctl"
+{
+  printf '#!%s\n' "$BASH"
+  cat <<'MOCK'
+[ "$#" -eq 6 ] && [ "$1" = -extract ] && [ "$3 $4 $5" = 'raw -o -' ] || exit 64
+case "$2:${6##*/}" in
+Program:program.plist) printf '/opt/example/bin/program\n' ;;
+ProgramArguments.0:program.plist) printf 'argv0-only\n' ;;
+ProgramArguments.0:arguments.plist) printf '/opt/example/bin/agent\n' ;;
+ProgramArguments:* | ProgramArguments.[1-9]* | EnvironmentVariables*) printf 'SECRET_PLIST\n' ;;
+*)
+  printf 'PLUTIL_ERROR\n'
+  exit 1
+  ;;
+esac
+MOCK
+} >"$tmp/fake-plutil"
+touch "$tmp/arguments.plist" "$tmp/program.plist" "$tmp/no-program.plist"
+chmod +x "$tmp/fake-uname" "$tmp/fake-date" "$tmp/fake-launchctl" "$tmp/fake-plutil"
 
 export launchdAuditTestTmp="$tmp"
 if [[ -n $wrapper ]]; then
@@ -91,6 +132,7 @@ if [[ -n $wrapper ]]; then
     -e 's|/nix/store/[^ ]*/bin/date|"$launchdAuditTestTmp/fake-date"|g' \
     -e 's|/nix/store/[^ ]*/bin/bash|"$BASH"|g' \
     -e 's|/bin/launchctl|"$launchdAuditTestTmp/fake-launchctl"|g' \
+    -e 's|/usr/bin/plutil|"$launchdAuditTestTmp/fake-plutil"|g' \
     "$wrapper" >"$tmp/wrapper"
   wrapper="$tmp/wrapper"
   if [[ $(<"$wrapper") == *'/bin/bash'* ]]; then
@@ -103,7 +145,7 @@ if [[ -n $wrapper ]]; then
 else
   run_audit() {
     LAUNCHD_AUDIT_MODE=$1 "$BASH" "$root/scripts/launchd-audit.sh" \
-      "$known" "$tmp/fake-launchctl" "$root/scripts/check-launchd-labels.sh"
+      "$known" "$tmp/fake-launchctl" "$root/scripts/check-launchd-labels.sh" "$tmp/fake-plutil"
   }
   assert_list_argv() { [[ $(cat "$tmp/launchctl-args") == list ]]; }
 fi
@@ -157,6 +199,25 @@ else
 fi
 [[ $status -eq 1 ]]
 [[ $output == *'UNKNOWN  com.example.unexpected'* ]]
+expect_details() {
+  local expected="  UNKNOWN  com.example.$1" line
+  shift
+  for line in "$@"; do expected+=$'\n'"           $line"; done
+  [[ $output == *"$expected"$'\n'* ]] || {
+    printf 'FAIL: missing details:\n%s\nin output:\n%s\n' "$expected" "$output" >&2
+    exit 1
+  }
+}
+expect_details unexpected "plist: $tmp/arguments.plist" 'program: /opt/example/bin/agent'
+expect_details program "plist: $tmp/program.plist" 'program: /opt/example/bin/program'
+expect_details user-domain "plist: $tmp/program.plist" 'program: /opt/example/bin/program'
+expect_details missing-plist "plist: $tmp/missing.plist" 'program: unavailable (plist is not readable)'
+expect_details no-program "plist: $tmp/no-program.plist" 'program: unavailable (no Program or ProgramArguments in plist)'
+expect_details submitted 'plist: (submitted by Example.1)' 'program: unavailable (plist is not readable)'
+expect_details no-path 'plist: unavailable (no path reported by launchctl)'
+expect_details gone 'plist: unavailable (launchctl print failed)'
+[[ $output != *SECRET* ]]
+[[ $output != *PLUTIL_ERROR* ]]
 assert_list_argv
 
 if [[ -n $wrapper ]]; then
