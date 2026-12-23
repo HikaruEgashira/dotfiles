@@ -128,6 +128,9 @@ jobs:
       - name: Check mac-studio sudo PAM rules
         timeout-minutes: 10
         run: nix build --no-link --print-build-logs '.#checks.x86_64-linux.mac-studio-sudo-agent'
+      - name: Check generated git config keeps fetch.prune off
+        timeout-minutes: 10
+        run: nix build --no-link --print-build-logs '.#checks.x86_64-linux.git-no-fetch-prune'
       - name: Check ghtkn unlock on WSL
         timeout-minutes: 10
         run: nix build --no-link --print-build-logs '.#checks.x86_64-linux.ghtkn-dpapi-wsl-only' '.#checks.x86_64-linux.ghtkn-unlock-unit'

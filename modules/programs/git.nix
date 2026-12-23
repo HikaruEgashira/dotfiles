@@ -66,7 +66,6 @@ in
 
       init.defaultBranch = "main";
       pull.rebase = true;
-      fetch.prune = true;
 
       # Xcode's system gitconfig registers osxkeychain as a generic helper that
       # is read first and can return a stale token for the wrong account. The
