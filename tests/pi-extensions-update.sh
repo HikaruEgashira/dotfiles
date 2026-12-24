@@ -14,13 +14,13 @@ fail() {
 mkdir "$tmp/bin"
 cat >"$tmp/bin/pi" <<'STUB'
 #!/usr/bin/env bash
-[ "$*" = "update --extensions" ]
+[ "$*" = "update --extensions" ] && [ "$NPM_CONFIG_IGNORE_SCRIPTS" = true ]
 STUB
 cat >"$tmp/bin/npm" <<'STUB'
 #!/usr/bin/env bash
 set -eu
-[ "$1" = install ]
-shift
+[ "$1" = install ] && [ "$2" = --ignore-scripts ] && [ "$NPM_CONFIG_IGNORE_SCRIPTS" = true ]
+shift 2
 specs=()
 while [ "$1" != --prefix ]; do
   specs+=("$1")

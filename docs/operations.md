@@ -659,6 +659,27 @@ systemctl list-timers tailnet-observer.timer
 
 停電後の自動起動 (`pmset -c autorestart 1`) と ms-a2 の UEFI の AC 復帰は管理者操作で、暗号化ディスクの解除は引き続き人が行う。
 
+### 4.12 ms-a2 の claude runner の secret を確認・失効する (module: `hosts/ms-a2/claude-runner.nix`)
+
+`/etc/claude-runner/env` には Claude の self-hosted environment の environment secret (管理画面では environment key) だけを `SELF_HOSTED_RUNNER_ENVIRONMENT_SECRET` で置く。この secret でできるのは、runner の登録と、その environment に届いた session の受け取りである。発行元で権限をさらに絞る設定は無い。
+
+systemd は file を root で読むが、値は runner の環境変数に入り、session も同じ `claude-runner` ユーザーで動く。session からは読めるものとして扱う ([公式の説明](https://code.claude.com/docs/en/self-hosted-environments-deploy))。GitHub や AWS の token をこの file に置かない。
+
+変数名だけを確かめる (値は表示しない):
+
+```bash
+sudo sed -n 's/=.*//p' /etc/claude-runner/env   # SELF_HOSTED_RUNNER_ENVIRONMENT_SECRET だけなら正常
+```
+
+侵害を疑ったときは、本人 (組織の Owner) が次の順に行う。
+
+1. claude.ai の Cloud environments の Activity で、疑わしい session の Revoke token を選ぶ
+2. 同じ environment の Configuration で新しい secret を発行し、古い secret を失効させる。古い secret の runner は登録を拒否されて終了し、実行中の session も止まる
+3. ms-a2 の `/etc/claude-runner/env` を root 0400 のまま新しい値に置き換え、`sudo systemctl restart claude-self-hosted-runner` を実行する
+4. `systemctl status claude-self-hosted-runner` と `curl -fsS http://127.0.0.1:8080/healthz` で復帰を確かめる
+
+runner を使わないときは、手順 2 で失効させた後に file を消す。file が無ければ service は起動しない。
+
 ## 5. 緊急時 / ロールバック
 
 ### 5.1 直近の switch を巻き戻す

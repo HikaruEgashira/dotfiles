@@ -1,5 +1,5 @@
 # claude self-hosted-runner を作業者の home から切り離した専用ユーザーで動かす
-# 初回だけ: runner の環境変数 (トークン等) を root 0400 の /etc/claude-runner/env に置く。repo には置かない
+# 初回だけ: runner の環境変数 (environment secret) を root 0400 の /etc/claude-runner/env に置く。repo には置かない
 { pkgs, lib, ... }:
 {
   users = {
@@ -32,7 +32,7 @@
       User = "claude-runner";
       Group = "claude-runner";
       ExecStart = "${lib.getExe pkgs.claude-code} self-hosted-runner";
-      # systemd が root で読むので、secret は claude-runner から直接読めない
+      # file は root しか読めないが、値は環境変数として同じユーザーの session から読める。environment secret 以外を置かない (docs/operations.md 4.12)
       EnvironmentFile = "/etc/claude-runner/env";
       StateDirectory = "claude-runner";
       StateDirectoryMode = "0700";
