@@ -77,6 +77,7 @@
       mkStudioHome = (mkHome "aarch64-darwin" "mac-studio").extendModules {
         modules = [
           ./modules/programs/omlx
+          ./modules/programs/studio-agents
           {
             disabledModules = [ ./modules/programs/claude-otel.nix ];
             dotfiles.browserAuth.bridge.enable = true;
@@ -283,6 +284,7 @@
         ++ [
           "com.atlassian.twg.upkeep"
           "com.google.GoogleUpdater.wake"
+          "com.ollama.ollama"
           "com.openai.codex-sparkle-progress"
           "com.openai.codex-sparkle-updater"
           "com.openssh.ssh-agent"
