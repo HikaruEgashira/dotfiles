@@ -10,8 +10,7 @@
 # linux (WSL) は root が容易に取れる環境なので refresh token を有効化しない (ghauth.sh)。
 #
 # App の階層 (docs/security/threat-model.md F7):
-#   ghtkn-hikae-ops      workflows / actions write。host の terminal と host で動く AI agent が `ghops` 経由で使う (sandbox からは届かない)。別 agent・別 socket
-#   ghtkn-hikae          開発用 (contents / pull_requests / issues)。sandbox の agent も既定 socket から使う
+#   ghtkn-hikae          開発用。workflows / actions write も持つ。sandbox の agent も既定 socket から使う
 #   ghtkn-hikae-readonly シンクライアント (macbook-air, ms-a2) 用
 {
   config,
@@ -24,10 +23,6 @@ let
   home = config.home.homeDirectory;
   inherit (cfg) readonly;
   appName = if readonly then "HikaruEgashira/ghtkn-hikae-readonly" else "HikaruEgashira/ghtkn-hikae";
-  opsAppName = "HikaruEgashira/ghtkn-hikae-ops";
-  opsDir = builtins.dirOf cfg.opsSocket;
-  opsKey = "${config.xdg.dataHome}/ghtkn-ops/key";
-  opsConfig = "${config.xdg.configHome}/ghtkn-ops/ghtkn.yaml";
   schema = "# yaml-language-server: $schema=https://raw.githubusercontent.com/suzuki-shunsuke/ghtkn/main/json-schema/ghtkn.json";
   apps =
     if readonly then
@@ -47,14 +42,6 @@ let
           - name: jarman-potato
             client_id: Iv23lifOlYpSnmUdsUuA
       '';
-  # ops agent の env。token store / key / socket を既定 agent と分け、sandbox が deny する dir に置く
-  opsEnv = {
-    GHTKN_CONFIG = opsConfig;
-    GHTKN_AGENT_SOCKET = cfg.opsSocket;
-    GHTKN_AGENT_TOKEN_DIR = "${opsDir}/agent";
-    GHTKN_AGENT_KEY = opsKey;
-    GHTKN_APP = opsAppName;
-  };
   # After= は process の起動しか待たず、VM 再起動後は古い socket file も残るので、応答するまで待つ
   waitForAgent = pkgs.writeShellScript "ghtkn-wait-agent" ''
     for _ in {1..30}; do
@@ -64,37 +51,10 @@ let
     echo "ghtkn-unlock: ghtkn agent did not start listening. ghauth still unlocks by hand" >&2
     exit 1
   '';
-  agentFor = label: log: env: {
-    enable = true;
-    config = {
-      Label = label;
-      ProgramArguments = [
-        "${pkgs.ghtkn}/bin/ghtkn"
-        "agent"
-        "start"
-      ];
-      RunAtLoad = true;
-      KeepAlive.SuccessfulExit = false;
-      StandardOutPath = "${home}/Library/Logs/${log}.log";
-      StandardErrorPath = "${home}/Library/Logs/${log}.log";
-    }
-    // lib.optionalAttrs (env != { }) { EnvironmentVariables = env; };
-  };
 in
 {
   options.dotfiles.ghtkn = {
     readonly = lib.mkEnableOption "the read-only GitHub App as the only ghtkn app (thin client)";
-    ops.enable = lib.mkOption {
-      type = lib.types.bool;
-      default = !readonly && pkgs.stdenv.hostPlatform.isDarwin;
-      description = "workflows / actions write を持つ ghtkn-hikae-ops を、sandbox から届かない別 agent で置く";
-    };
-    opsSocket = lib.mkOption {
-      type = lib.types.str;
-      readOnly = true;
-      default = "${config.xdg.cacheHome}/ghtkn-ops/agent.sock";
-      description = "ops agent の socket。ai-sandbox は親 dir ごと deny する";
-    };
     dpapi = {
       enable = lib.mkEnableOption "DPAPI で保管した passphrase で ghtkn agent を解除する helper (WSL 専用)";
       dir = lib.mkOption {
@@ -109,10 +69,6 @@ in
   config = lib.mkMerge [
     {
       assertions = [
-        {
-          assertion = !(readonly && cfg.ops.enable);
-          message = "dotfiles.ghtkn.ops.enable は readonly 端末に置けない";
-        }
         {
           assertion = cfg.dpapi.enable -> pkgs.stdenv.hostPlatform.isLinux;
           message = "dotfiles.ghtkn.dpapi.enable は WSL 専用";
@@ -148,7 +104,21 @@ in
       };
 
       launchd.agents = lib.mkIf (pkgs ? ghtkn && pkgs.stdenv.hostPlatform.isDarwin) {
-        ghtkn-agent = agentFor "dev.egahika.ghtkn-agent" "ghtkn-agent" { };
+        ghtkn-agent = {
+          enable = true;
+          config = {
+            Label = "dev.egahika.ghtkn-agent";
+            ProgramArguments = [
+              "${pkgs.ghtkn}/bin/ghtkn"
+              "agent"
+              "start"
+            ];
+            RunAtLoad = true;
+            KeepAlive.SuccessfulExit = false;
+            StandardOutPath = "${home}/Library/Logs/ghtkn-agent.log";
+            StandardErrorPath = "${home}/Library/Logs/ghtkn-agent.log";
+          };
+        };
       };
     }
 
@@ -178,39 +148,6 @@ in
         };
         Install.WantedBy = [ "ghtkn-agent.service" ];
       };
-    })
-
-    (lib.mkIf (cfg.ops.enable && pkgs ? ghtkn) {
-      # ops App は既定の ghtkn.yaml に載せない。既定 agent (sandbox から届く) が ops の token を持つ経路を作らない
-      xdg.configFile."ghtkn-ops/ghtkn.yaml".text = ''
-        ${schema}
-        # App: https://github.com/settings/apps/ghtkn-hikae-ops (Device Flow 有効、HikaruEgashira / plenoai / gh-intel に install)
-        apps:
-          - name: ${opsAppName}
-            client_id: Iv23li38Or76gNJho0xE
-        backend:
-          type: agent
-      '';
-
-      # `ghops git push` / `ghops gh workflow run ...` / `ghops ghauth` で ops agent に切り替える
-      home.file.".local/bin/ghops" = {
-        executable = true;
-        text = ''
-          #!/usr/bin/env bash
-          set -euo pipefail
-          [ "$#" -gt 0 ] || { echo "usage: ghops <git|gh|ghauth> ..." >&2; exit 2; }
-          unset GH_TOKEN GITHUB_TOKEN GHTKN_GITHUB_TOKEN GHTKN_BACKEND
-          ${lib.concatStringsSep "\n" (
-            lib.mapAttrsToList (k: v: "export ${k}=${lib.escapeShellArg v}") opsEnv
-          )}
-          export GHTKN_AGENT_LABEL=dev.egahika.ghtkn-ops-agent
-          exec "$@"
-        '';
-      };
-
-      launchd.agents.ghtkn-ops-agent = agentFor "dev.egahika.ghtkn-ops-agent" "ghtkn-ops-agent" (
-        lib.removeAttrs opsEnv [ "GHTKN_APP" ]
-      );
     })
   ];
 }

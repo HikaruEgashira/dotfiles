@@ -379,27 +379,25 @@ SSH 認証公開鍵は利用する接続先の `~/.ssh/authorized_keys` で管�
 3. 全接続先で成功したら、旧ファイルがあれば同じ端末内で別名にし、新しい鍵のペアを `~/.ssh/id_ed25519` と `~/.ssh/id_ed25519.pub` に切り替える。上の表の**認証**の列だけを実行する。`ssh-keygen -lf ~/.ssh/id_ed25519.pub` と `SSH_AUTH_SOCK=~/.local/state/ssh-agent.sock ssh-add -l` の指紋が一致して新鍵だけが載っていることを確認する。
 4. 各接続先で `ssh -S none -o BatchMode=yes -o PreferredAuthentications=publickey "$host" true` が通常の agent 経由で通ってから、対象端末の旧公開鍵の行だけを外し、もう一度接続を確認する。他端末でも同じ公開鍵を使っている場合はその端末の切り替えも済ませてから外す。通常は Git の署名設定は変えない。認証鍵が過去の署名用の `legacySigningPubKey` と一致し、漏洩した場合は、署名の信頼も撤回する。
 
-### 3.4.1 GitHub の権限階層と ops App (module: `modules/programs/ghtkn.nix`)
+### 3.4.1 GitHub の権限階層 (module: `modules/programs/ghtkn.nix`)
 
-GitHub への権限は強い順に 4 段に分ける。上の段の操作を下の段の token で代行しない。
+GitHub への権限は強い順に 3 段に分ける。上の段の操作を下の段の token で代行しない。
 
-| 段  | 主体                                        | 使う場所                                                           | 権限                                                                                                 |
-| --- | ------------------------------------------- | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
-| 1   | iac-github (CI、OIDC + AWS Secrets Manager) | GitHub-hosted runner                                               | repo 設定・ruleset・environment・secret などの管理系すべて                                           |
-| 2   | GitHub App `ghtkn-hikae-ops`                | mac-studio の host terminal と、host で動く AI agent。`ghops` 経由 | contents / workflows / actions / actions_variables / pull_requests write                             |
-| 3   | GitHub App `ghtkn-hikae`                    | 既定。sandbox の AI agent も使う                                   | contents / pull_requests / issues / merge_queues / projects write。actions・checks・statuses は read |
-| 4   | GitHub App `ghtkn-hikae-readonly`           | macbook-air、ms-a2                                                 | read のみ                                                                                            |
+| 段  | 主体                                        | 使う場所                         | 権限                                                                                                    |
+| --- | ------------------------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| 1   | iac-github (CI、OIDC + AWS Secrets Manager) | GitHub-hosted runner             | repo 設定・ruleset・environment・secret などの管理系すべて                                              |
+| 2   | GitHub App `ghtkn-hikae`                    | 既定。sandbox の AI agent も使う | contents / pull_requests / issues / merge_queues / projects / workflows / actions write。checks は read |
+| 3   | GitHub App `ghtkn-hikae-readonly`           | macbook-air、ms-a2               | read のみ                                                                                               |
 
-ops App は既定の agent (`~/.cache/ghtkn/agent.sock`) とは別の launchd agent `dev.egahika.ghtkn-ops-agent` が持つ。socket・token store は `~/.cache/ghtkn-ops/`、key は `~/.local/share/ghtkn-ops/`、config は `~/.config/ghtkn-ops/ghtkn.yaml` で、ai-sandbox はこれらを deny する。既定の `ghtkn.yaml` には ops App を載せない。
+workflow の変更、dispatch、rerun も既定の `git` / `gh` で行う。専用だった App `ghtkn-hikae-ops` と `ghops` は、所有者が 2026-12-25 に App を削除したため廃止した。このため sandbox の agent も workflow を書ける (threat-model F7)。
+
+workflow の権限は、workflow を変える作業そのものに使う。sandbox や権限が拒む操作を workflow 経由で実行すること、必須 check・ruleset・権限を弱めて変更を通すこと、token を取り出すことには使わない。この制限は `modules/programs/harness/claude/auto-mode.json` の soft_deny `Ops App Circumvention` で auto mode に課す。
+
+端末に残る旧 agent の token store と key は、新しい構成を適用した後に消す。
 
 ```bash
-ghops ghauth                         # ops agent の unlock と device flow (初回と 8h 失効時)
-ghops git push                       # .github/workflows を含む push
-ghops gh workflow run ci.yml         # workflow の dispatch / rerun
-ghops gh run rerun <id>
+rm -r ~/.cache/ghtkn-ops ~/.local/share/ghtkn-ops
 ```
-
-`ghops` は `GHTKN_CONFIG` / `GHTKN_AGENT_SOCKET` / `GHTKN_APP=HikaruEgashira/ghtkn-hikae-ops` を設定し、`GH_TOKEN` を外して引数のコマンドを実行する。sandbox の中では socket に届かないので失敗する。`ghtkn-hikae` で workflow ファイルを含む push をすると GitHub が `refusing to allow a GitHub App to create or update workflow ... without workflows permission` で拒否するので、そのときだけ `ghops` を付ける。host で動く AI agent (Claude Code など) も、workflow を含む push・dispatch・rerun に `ghops` を使ってよい (所有者の許可、2026-12-12)。ai-sandbox の中の agent からは引き続き届かない。ops App は workflow を変える作業そのものに使い、実行制御の迂回 (sandbox や既定 App が拒む操作を workflow 経由で実行する、必須 check・ruleset・権限を弱めて変更を通す、ops token を取り出す) には使わない。この制限は `modules/programs/harness/claude/auto-mode.json` の soft_deny `Ops App Circumvention` で auto mode に課す。
 
 ### 3.5 macOS 自動アップデートを固定する
 

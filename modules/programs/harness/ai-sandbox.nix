@@ -53,8 +53,8 @@ let
     "${home}/.local/share/ghtkn"
     # socket は許可するが、暗号化 token store は sandbox に読ませない
     "${config.xdg.cacheHome}/ghtkn/agent"
-    # ops App (workflows / actions write) の agent。socket・token store・key ごと sandbox から隠す
-    (builtins.dirOf config.dotfiles.ghtkn.opsSocket)
+    # 廃止した ops agent の token store と key。端末に残っている間は読ませない (operations §3.4.1)
+    "${config.xdg.cacheHome}/ghtkn-ops"
     "${config.xdg.dataHome}/ghtkn-ops"
     "${home}/.local/share/artex/local.env"
     "${home}/.local/share/artex/artex-secrets"
