@@ -1,0 +1,65 @@
+# mac-studio だけで動かす常駐。script と実行の宣言を store に置き、sandbox から書き換えられないようにする
+{ config, pkgs, ... }:
+
+let
+  home = config.home.homeDirectory;
+in
+{
+  launchd.agents = {
+    omlx = {
+      enable = true;
+      config = {
+        Label = "dev.egahika.omlx";
+        ProgramArguments = [
+          "${home}/Applications/oMLX.app/Contents/MacOS/omlx-cli"
+          "serve"
+          "--model-dir"
+          "${home}/.omlx/models"
+          "--host"
+          "127.0.0.1"
+          "--port"
+          "18372"
+          "--headless"
+        ];
+        RunAtLoad = true;
+        KeepAlive = true;
+        StandardOutPath = "${home}/.cache/omlx.log";
+        StandardErrorPath = "${home}/.cache/omlx.err";
+      };
+    };
+
+    studio-t3-login = {
+      enable = true;
+      config = {
+        Label = "dev.egahika.studio-t3-login";
+        LimitLoadToSessionType = "Aqua";
+        # -p は BASH_ENV と環境から継承した関数を無視させる
+        ProgramArguments = [
+          "/bin/bash"
+          "-p"
+          "${./t3-login.sh}"
+        ];
+        RunAtLoad = true;
+      };
+    };
+
+    studio-tail-monitor = {
+      enable = true;
+      config = {
+        Label = "dev.egahika.studio-tail-monitor";
+        ProcessType = "Background";
+        ProgramArguments = [
+          "/bin/bash"
+          "${./tail-monitor.sh}"
+        ];
+        EnvironmentVariables = {
+          MONITOR_JQ = "${pkgs.jq}/bin/jq";
+          MONITOR_FILTER = "${./tail-monitor.jq}";
+        };
+        RunAtLoad = true;
+        StartInterval = 60;
+        Umask = 63; # 077
+      };
+    };
+  };
+}
