@@ -11,7 +11,7 @@
 }:
 let
   home = config.home.homeDirectory;
-  inherit (config.dotfiles.aws) readSocket adminSocket;
+  inherit (config.dotfiles.aws) readSocket adminSocket fleetObserve;
   brokerFor = sock: [
     "${pkgs.python3}/bin/python3"
     "${./aws/broker.py}"
@@ -26,7 +26,7 @@ let
     aws-cred-agent = {
       label = "dev.egahika.aws-cred-agent";
       socket = readSocket;
-      profiles = [
+      profiles = lib.optional fleetObserve.enable "device-fleet-observe-sso" ++ [
         "sso-readonly"
         "sisaku-security-readonly-sso"
         "gh-intel-management-readonly-sso"
@@ -52,6 +52,7 @@ in
       default = true;
       description = "AWS の SSO 設定と credential broker を置く。シンクライアントは false にし、AWS には mac-studio 経由でだけ届く";
     };
+    fleetObserve.enable = lib.mkEnableOption "Fleet ECS observation through the read broker";
     readSocket = lib.mkOption {
       type = lib.types.str;
       readOnly = true;
@@ -132,6 +133,17 @@ in
         sso_account_id = 951872725222
         sso_role_name = ReadOnlyAccess
 
+        ${lib.optionalString fleetObserve.enable ''
+          [profile device-fleet-observe-sso]
+          region = ap-northeast-1
+          sso_session = hikae
+          sso_account_id = 607106784884
+          sso_role_name = DeviceFleetObserve
+
+          [profile device-fleet-observe]
+          region = ap-northeast-1
+          credential_process = ${client} device-fleet-observe-sso
+        ''}
         [profile sso-admin]
         region = ap-northeast-1
         sso_session = hikae

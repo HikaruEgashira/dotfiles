@@ -81,6 +81,7 @@
           {
             disabledModules = [ ./modules/programs/claude-otel.nix ];
             dotfiles.browserAuth.bridge.enable = true;
+            dotfiles.aws.fleetObserve.enable = true;
           }
         ];
       };
