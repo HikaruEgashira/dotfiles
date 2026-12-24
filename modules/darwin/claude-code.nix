@@ -33,6 +33,8 @@ let
         # 同じ内容を下の CLAUDE.md で全 config dir に配るため、ユーザー層の写しは二重に読ませない
         claudeMdExcludes = [ "${config.users.users.${config.system.primaryUser}.home}/.claude/CLAUDE.md" ];
         language = "japanese";
+        # T3 Code など wrapper を通らない起動と全 config dir に効かせるため、OS 層で配る
+        autoMode = builtins.fromJSON (builtins.readFile ../programs/harness/claude/auto-mode.json);
       }
       // lib.optionalAttrs direct { otelHeadersHelper = toString headers; }
     )

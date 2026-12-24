@@ -42,4 +42,8 @@ managed="$root/modules/darwin/claude-code.nix"
 grep -Fq '${../programs/harness/AGENTS.md} "${dir}/CLAUDE.md"' "$managed" || fail 'managed CLAUDE.md is not installed'
 grep -Fq '/.claude/CLAUDE.md" ];' "$managed" || fail 'the user copy is not excluded'
 
+# wrapper の --settings だけだと、直接起動する T3 Code に auto mode の規則が届かない
+grep -Fq 'autoMode = builtins.fromJSON (builtins.readFile ../programs/harness/claude/auto-mode.json);' "$managed" || fail 'managed autoMode is not installed'
+jq -e '[.environment, .allow, .soft_deny] | all(index("$defaults") != null)' "$root/modules/programs/harness/claude/auto-mode.json" >/dev/null || fail 'auto-mode.json drops the built-in rules'
+
 printf '%s\n' 'ok: Claude instructions are regular files that survive sandbox cleanup'
