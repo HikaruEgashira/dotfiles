@@ -602,7 +602,7 @@ symlink 型の clone は `ghq-clean.py` が `gh extension target` として保�
 
 ```bash
 aws sso login --sso-session hikae                            # sandbox 外の端末で実行 (90 日毎)。profile 名ではなく session 名を渡す
-aws sso login --sso-session gh-intel                         # gh-intel の Organization の Identity Center。gh-intel-management-readonly が使う
+aws sso login --sso-session gh-intel                         # gh-intel の Organization の Identity Center。gh-intel-management-readonly と sisaku-security-readonly が使う
 aws sts get-caller-identity --profile default                # broker 経由で復帰を確認。再起動は不要
 launchctl print gui/$(id -u)/dev.egahika.aws-cred-agent      # broker の state
 launchctl kickstart -k gui/$(id -u)/dev.egahika.aws-cred-agent

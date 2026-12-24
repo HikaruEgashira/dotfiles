@@ -141,7 +141,7 @@ in
         # sisaku-security (gh-intel 本番) の Identity Center ReadOnlyAccess。secret・SSM・kms:Decrypt は permission set が拒否する。
         [profile sisaku-security-readonly-sso]
         region = ap-northeast-1
-        sso_session = hikae
+        sso_session = gh-intel
         sso_account_id = 034111987897
         sso_role_name = ReadOnlyAccess
 
