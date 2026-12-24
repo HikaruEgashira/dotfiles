@@ -2,3 +2,10 @@ self-hosted-runner:
   labels:
     - hikae
     - hikae-2vcpu-ubuntu-2404
+paths:
+  .github/workflows/**/*.{yml,yaml}:
+    ignore:
+      # actionlint does not know the step `parallel` / `background` / `wait` / `wait-all` / `cancel`
+      # (GitHub Actions, 2026-06-25). Only those keys' errors are ignored.
+      - 'step must run script with "run" section or run action with "uses" section'
+      - 'unexpected key "background" for step'
