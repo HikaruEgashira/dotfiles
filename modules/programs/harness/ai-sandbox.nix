@@ -73,12 +73,13 @@ let
     (builtins.dirOf config.dotfiles.aws.adminSocket)
     # browser-auth の承認監査ログ。要求 id やアカウント名を読ませない
     "${home}/.local/state/browser-auth"
+    # hikaevi の scripts/local-token.ts が置く App の installation token (threat-model F8)
+    "${home}/.cache/hikaevi"
   ];
   # ghtkn の passphrase の DPAPI 保管値と解除 helper (WSL だけ)
   dpapiSecrets = lib.optionals config.dotfiles.ghtkn.dpapi.enable [
     config.dotfiles.ghtkn.dpapi.dir
   ];
-  # ~/.cache/hikaevi/*.json は hikaevi[bot] の installation token で、sandbox の gh wrapper が使う前提なので deny しない
 
   # 署名専用 agent だけを SSH_AUTH_SOCK として見せ、認証鍵の agent には繋がせない
   sshAuthSock = config.home.sessionVariables.SSH_SIGN_AUTH_SOCK;
@@ -120,6 +121,8 @@ let
     "${home}/.claude/settings.json"
     "${home}/.codex/config.toml"
     "${home}/.config/opencode/opencode.json"
+    "${home}/.gemini/config/AGENTS.md"
+    "${home}/.gemini/antigravity-cli/settings.json"
     "${home}/.config/ai-sandbox"
     "${home}/.config/claude/sandbox.json"
     "${config.xdg.configHome}/ghtkn-ops"
@@ -139,13 +142,24 @@ let
   ++ hostExecuted;
 
   # sandbox 外で無人実行されるもの。git config は core.fsmonitor 等で任意コードを実行でき、
-  # ledger の launchd agent は checkout 上の script をそのまま実行する
+  # ledger と parsentry の launchd agent は checkout 上の script と binary をそのまま実行する
   hostExecuted = [
     "${home}/.config/git"
     "${home}/.gitconfig"
     "${home}/dotfiles/.git/hooks"
     "${home}/ghq/github.com/HikaruEgashira/ledger/scripts"
     "${home}/ghq/github.com/HikaruEgashira/ledger/app"
+    "${home}/ghq/github.com/HikaruEgashira/parsentry/target/release"
+    "${home}/ghq/github.com/HikaruEgashira/parsentry/web"
+    "${home}/Applications/oMLX.app"
+    # pi は extension をそのまま読み込み、settings.json の packages と npm / git の中身を毎日の更新ジョブが導入する。
+    # models.json の apiKey は "!command" でコマンドを実行できる
+    "${home}/.pi/agent/extensions"
+    "${home}/.pi/agent/settings.json"
+    "${home}/.pi/agent/models.json"
+    "${home}/.pi/agent/npm"
+    "${home}/.pi/agent/git"
+    "${home}/.pi/agent/bin"
   ];
 
   # codex は 1 path 1 verdict なので、自分が読む設定は write だけ deny できない
@@ -215,56 +229,12 @@ let
     "check_for_update_on_startup=false"
   ];
 
-  # エージェントの gh は hikaevi[bot] の installation token で叩き、個人の 5,000/h を消費しない。
-  # 対象 owner は hikaevi の config.hikaevi.json の allowed_owners。-R/--repo を優先し、無ければ cwd の origin から引く。
-  # read-only 端末では書き込み可能な token を発行しない。
-  # token 発行に失敗したとき・明示 GH_TOKEN があるときは個人認証のまま通す。
-  ghWrapper = pkgs.writeShellScript "gh-hikaevi" ''
+  # エージェントの gh は端末の認証をそのまま使い、担当ごとの呼び出し枠だけを足す。
+  # hikaevi の installation token は発行しない (token broker は未配備で、sandbox に書き込み token を増やさない。threat-model F8)
+  ghWrapper = pkgs.writeShellScript "gh-budget" ''
     set -eu
     real=${lib.escapeShellArg "${registry.ghWithGhtkn}/bin/gh"}
-    bun=${lib.escapeShellArg "${pkgs.bun}/bin/bun"}
-    hikaevi=${lib.escapeShellArg "${home}/ghq/github.com/HikaruEgashira/hikaevi"}
-    gypxy=${lib.escapeShellArg config.programs.gypxy.url}
-    owner_of() {
-      case "$1" in
-        https://*/*/*)
-          path=''${1#https://}
-          host=''${path%%/*}
-          [ "''${host##*@}" = github.com ] || return 0
-          path=''${path#*/} ;;
-        ssh://git@github.com/*/*) path=''${1#ssh://git@github.com/} ;;
-        git@github.com:*/*) path=''${1#git@github.com:} ;;
-        "$gypxy"/*/*) path=''${1#"$gypxy"/} ;;
-        *) return 0 ;;
-      esac
-      printf '%s\n' "''${path%%/*}"
-    }
-    if ${
-      lib.boolToString (!config.dotfiles.ghtkn.readonly)
-    } && [ -z "''${GH_TOKEN:-}" ] && [ -f "$hikaevi/scripts/local-token.ts" ]; then
-      repo=""
-      prev=""
-      for a in "$@"; do
-        case "$prev" in -R|--repo) repo=$a ;; esac
-        case "$a" in --repo=*) repo=''${a#--repo=} ;; -R?*) repo=''${a#-R} ;; esac
-        prev=$a
-      done
-      case "$repo" in
-        "") owner=$(owner_of "$(git remote get-url origin 2>/dev/null || true)") ;;
-        *:*) owner=$(owner_of "$repo") ;;
-        github.com/*/*) owner=$(owner_of "https://$repo") ;;
-        */*/*) owner="" ;;
-        *) owner=''${repo%%/*} ;;
-      esac
-      case "$owner" in
-        HikaruEgashira|plenoai)
-          # bun は cwd の bunfig.toml と .env を読むため、作業中の repo ではなく hikaevi の checkout で実行する
-          if token=$(cd "$hikaevi" && HIKAEVI_CONFIG=config.hikaevi.json "$bun" --no-install scripts/local-token.ts "$owner" 2>/dev/null) && [ -n "$token" ]; then
-            export GH_TOKEN="$token"
-          fi ;;
-      esac
-    fi
-    # 個人 token の 5,000/h を担当ごとに配る (gh-intel/hikaevi#1412)。installation token に逃げた呼び出しは数えない。
+    # 個人 token の 5,000/h を担当ごとに配る (gh-intel/hikaevi#1412)。明示した GH_TOKEN の呼び出しは数えない。
     # 担当 = Claude Code の session (ledger worker・T3 delegate を含む)。枠を超えた担当も、アカウントの実残量が
     # GH_BUDGET_RESERVE (既定 1000) 以上なら通す。下回るときだけ窓の空きまで待ち、GH_BUDGET_WAIT_MAX 秒 (既定 300) を
     # 超える待ちは exit 75 で返す。残量の読み取り (/rate_limit) は上限を消費しない。読めないときは止めない。
@@ -309,16 +279,38 @@ let
   '';
 in
 {
-  # zsh の path は順序が意味を持つため、重複除去で wrapper dir を先頭固定する。
-  programs.zsh.initContent = lib.mkAfter ''
-    typeset -U path PATH
-    path=("$HOME/.config/ai-sandbox/bin" $path)
-  '';
+  options.dotfiles.aiSandbox = {
+    secrets = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      readOnly = true;
+      internal = true;
+      description = "agent に読ませない path。自前の権限設定を持つ agent (agy) も同じ一覧から deny を作る";
+    };
+    persistence = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      readOnly = true;
+      internal = true;
+      description = "agent に書かせない path (自動実行、自己書き換え、プロンプト注入の経路)";
+    };
+  };
 
-  home.file = {
-    ".config/claude/sandbox.json".text = builtins.toJSON claudeSettings;
-    ".config/ai-sandbox/bin/claude".source = claudeWrapper;
-    ".config/ai-sandbox/bin/codex".source = codexWrapper;
-    ".config/ai-sandbox/bin/gh".source = ghWrapper;
+  config = {
+    dotfiles.aiSandbox = {
+      secrets = secrets ++ dpapiSecrets;
+      inherit persistence;
+    };
+
+    # zsh の path は順序が意味を持つため、重複除去で wrapper dir を先頭固定する。
+    programs.zsh.initContent = lib.mkAfter ''
+      typeset -U path PATH
+      path=("$HOME/.config/ai-sandbox/bin" $path)
+    '';
+
+    home.file = {
+      ".config/claude/sandbox.json".text = builtins.toJSON claudeSettings;
+      ".config/ai-sandbox/bin/claude".source = claudeWrapper;
+      ".config/ai-sandbox/bin/codex".source = codexWrapper;
+      ".config/ai-sandbox/bin/gh".source = ghWrapper;
+    };
   };
 }

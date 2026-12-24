@@ -1,5 +1,6 @@
+import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, sep } from "node:path";
+import { join, resolve, sep } from "node:path";
 import type {
   ExtensionAPI,
   ProjectTrustEventResult,
@@ -14,13 +15,23 @@ const trustedRoots = [
   ),
 ];
 
+// 信頼済み root の下に置いた symlink や `..` で、外の directory を信頼させない
+const canonical = (path: string) => {
+  try {
+    return realpathSync(path);
+  } catch {
+    return resolve(path);
+  }
+};
+
 const isUnder = (cwd: string, root: string) =>
   cwd === root || cwd.startsWith(root + sep);
 
 export default function (pi: ExtensionAPI) {
   pi.on("project_trust", async (event): Promise<ProjectTrustEventResult> => {
+    const cwd = canonical(event.cwd);
     return {
-      trusted: trustedRoots.some((root) => isUnder(event.cwd, root))
+      trusted: trustedRoots.some((root) => isUnder(cwd, canonical(root)))
         ? "yes"
         : "no",
     };

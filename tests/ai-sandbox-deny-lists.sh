@@ -42,6 +42,7 @@ secrets=(
   .config/.wrangler/config
   .local/state/claude-otel/token
   .local/state/browser-auth
+  .cache/hikaevi
 )
 for path in "${secrets[@]}"; do
   assert_list_has secrets "$path"
@@ -69,6 +70,8 @@ persistence=(
   .claude/settings.json
   .codex/config.toml
   .config/opencode/opencode.json
+  .gemini/config/AGENTS.md
+  .gemini/antigravity-cli/settings.json
   .config/ai-sandbox
   .config/claude/sandbox.json
   .aws
@@ -108,9 +111,25 @@ if grep -Fq 'adminSocket' <(sed -n '/unixSockets = \[/,/\];/p' "$source_nix"); t
   printf '%s\n' 'FAIL: the privileged aws broker socket is reachable from the sandbox' >&2
   exit 1
 fi
-# sandbox 外で無人実行される git config と常駐 agent の script を書かせない
-for p in '/.config/git"' '/.gitconfig"' '/dotfiles/.git/hooks"' 'ledger/scripts"' 'ledger/app"'; do
-  grep -Fq "$p" "$source_nix"
+# sandbox 外で無人実行される git config、常駐 agent の script と binary、pi の extension を書かせない
+host_executed=(
+  .config/git
+  .gitconfig
+  dotfiles/.git/hooks
+  ghq/github.com/HikaruEgashira/ledger/scripts
+  ghq/github.com/HikaruEgashira/ledger/app
+  ghq/github.com/HikaruEgashira/parsentry/target/release
+  ghq/github.com/HikaruEgashira/parsentry/web
+  Applications/oMLX.app
+  .pi/agent/extensions
+  .pi/agent/settings.json
+  .pi/agent/models.json
+  .pi/agent/npm
+  .pi/agent/git
+  .pi/agent/bin
+)
+for path in "${host_executed[@]}"; do
+  assert_list_has hostExecuted "$path"
 done
 grep -Fq '++ hostExecuted;' "$source_nix"
 grep -Fq 'allowUnixSockets = unixSockets;' "$source_nix"
@@ -174,13 +193,7 @@ printf '%s\n' 'ok: the DPAPI passphrase store and unlock helper stay out of the 
 
 # export した PAT / text backend を claude sandbox に継承させず、token 取得経路を agent socket に固定する
 grep -Fq 'unset GHTKN_GITHUB_TOKEN GHTKN_BACKEND GHTKN_TEXT_BACKEND_DIR' "$source_nix"
-# hikaevi の installation token cache は sandbox の gh が使う前提なので deny 対象外
-if grep -Fq 'hikaevi' <<<"$(list_body secrets)"; then
-  printf '%s\n' 'FAIL: ~/.cache/hikaevi is denied; the sandbox gh wrapper needs its installation token' >&2
-  exit 1
-fi
-
-printf '%s\n' 'ok: claude sandbox cannot inherit a PAT and keeps the hikaevi installation token cache'
+printf '%s\n' 'ok: claude sandbox cannot inherit a PAT'
 
 # 署名 socket を指定して起動された shell (sandbox wrapper) では envExtra が SSH_AUTH_SOCK を認証 agent へ戻さない
 grep -Fq "[ \"''\${SSH_AUTH_SOCK-}\" = \${lib.escapeShellArg signAgentSocket} ] || export SSH_AUTH_SOCK=" "$root/modules/programs/ssh.nix"

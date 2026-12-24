@@ -5,10 +5,13 @@ settings=$1
 npm_root=$2
 shift 2
 
+# sandbox 外の無人実行なので、依存の install script は動かさない
+export NPM_CONFIG_IGNORE_SCRIPTS=true
+
 # pin 済み git ref をその sha へ reset するだけ（追従はしない）
 pi update --extensions
 
-npm install "$@" --prefix "$npm_root" --save-exact --legacy-peer-deps >/dev/null
+npm install --ignore-scripts "$@" --prefix "$npm_root" --save-exact --legacy-peer-deps >/dev/null
 
 for spec in "$@"; do
   pkg=${spec%@*}
