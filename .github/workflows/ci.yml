@@ -162,9 +162,10 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    # 承認待ちの run も group を占有する。false だと古い承認待ちが以後の承認要求をすべて塞ぐ。push は非 force の ff なので途中で止めても deploy は壊れない
     concurrency:
       group: promote-deploy
-      cancel-in-progress: false
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
