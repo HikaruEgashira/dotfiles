@@ -23,7 +23,6 @@ nix run ~/dotfiles#launchd-audit                        # 野良 agent の検知
 | `dev.egahika.ghtkn-agent`             | home-manager (`modules/programs/ghtkn.nix`)                | 常駐            | `ghauth` が unlock と auth を吸収                                                              |
 | `dev.egahika.aws-cred-agent`          | home-manager (`modules/programs/aws.nix`)                  | 常駐            | sandbox へ短寿命 STS credential を socket で配る                                               |
 | `dev.egahika.aws-cred-admin-agent`    | home-manager (`modules/programs/aws.nix`)                  | 常駐            | 管理用 AWS broker。sandbox から接続できない専用 socket を使う                                  |
-| `dev.egahika.ghtkn-ops-agent`         | home-manager (`modules/programs/ghtkn.nix`)                | 常駐            | ops 有効時の GitHub 認証。read-only 端末では無効                                               |
 | `dev.egahika.gypxy`                   | home-manager (`modules/programs/gypxy.nix`)                | 常駐            | 端末ごとの loopback で GitHub 向け git 通信を中継                                              |
 | `dev.egahika.browser-auth-approver`   | home-manager (`modules/programs/browser-auth/default.nix`) | 常駐            | MacBook Air でブラウザ認証の承認要求を受ける                                                   |
 | `dev.egahika.browser-auth-serve`      | home-manager (`modules/programs/browser-auth/default.nix`) | 5 分毎 + login  | MacBook Air で Tailscale Serve の設定を再適用                                                  |
