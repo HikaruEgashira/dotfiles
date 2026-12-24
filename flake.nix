@@ -884,6 +884,15 @@
             assert !(hm.home.file ? ".aws/config");
             assert !hm.dotfiles.cloudflare.enable;
             msA2.pkgs.writeText "ms-a2-no-write-credentials" "ok";
+          # env file に environment secret 以外があれば runner を起動させない (threat-model F3)
+          ms-a2-claude-runner-env =
+            let
+              service = msA2.config.systemd.services.claude-self-hosted-runner.serviceConfig;
+            in
+            assert
+              service.ExecCondition
+              == "+${msA2.pkgs.bash}/bin/bash ${./hosts/ms-a2/claude-runner-env.sh} ${service.EnvironmentFile}";
+            msA2.pkgs.writeText "ms-a2-claude-runner-env" "ok";
           thin-client-no-cloudflare =
             let
               air = self.homeConfigurations.hikae.config;

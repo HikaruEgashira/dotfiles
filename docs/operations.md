@@ -671,6 +671,12 @@ systemd は file を root で読むが、値は runner の環境変数に入り�
 sudo sed -n 's/=.*//p' /etc/claude-runner/env   # SELF_HOSTED_RUNNER_ENVIRONMENT_SECRET だけなら正常
 ```
 
+同じ条件を service の起動前にも検査する (`hosts/ms-a2/claude-runner-env.sh`)。他の変数か、`変数名=値` の 1 行に収まらない行があれば、runner は起動しない。unit は failed にならず、`systemctl restart` も成功で終わるので、次の手順で確かめる。
+
+1. `systemctl status claude-self-hosted-runner` が inactive なら、`journalctl -u claude-self-hosted-runner -n 20` で拒否の理由を見る。出るのは変数名か行番号だけで、値は出ない
+2. `sudoedit /etc/claude-runner/env` で、余分な変数や行を外す。外した資格情報は session から読めた可能性があるので、発行元で失効させる
+3. `sudo systemctl restart claude-self-hosted-runner` を実行し、`systemctl status claude-self-hosted-runner` が active になったことを確かめる
+
 侵害を疑ったときは、本人 (組織の Owner) が次の順に行う。
 
 1. claude.ai の Cloud environments の Activity で、疑わしい session の Revoke token を選ぶ

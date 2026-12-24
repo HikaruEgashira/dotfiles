@@ -31,6 +31,8 @@
     serviceConfig = {
       User = "claude-runner";
       Group = "claude-runner";
+      # ExecStartPre だと失敗のたびに Restart で繰り返すので、起動を見送る ExecCondition で検査する。+ は root 0400 の file を読むため
+      ExecCondition = "+${pkgs.bash}/bin/bash ${./claude-runner-env.sh} /etc/claude-runner/env";
       ExecStart = "${lib.getExe pkgs.claude-code} self-hosted-runner";
       # file は root しか読めないが、値は環境変数として同じユーザーの session から読める。environment secret 以外を置かない (docs/operations.md 4.12)
       EnvironmentFile = "/etc/claude-runner/env";
