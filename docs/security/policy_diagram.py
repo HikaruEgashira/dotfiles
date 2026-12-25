@@ -11,7 +11,6 @@ from pathlib import Path
 
 from diagrams import Cluster, Diagram, Edge
 from diagrams.aws.general import User
-from diagrams.aws.management import Organizations
 from diagrams.aws.security import IAMRole, SingleSignOn
 from diagrams.generic.compute import Rack
 from diagrams.generic.device import Mobile
@@ -64,8 +63,6 @@ with Diagram(
             apply = IAMRole("apply")
         with Cluster("sisaku-security 034111987897"):
             sisaku = IAMRole("ReadOnly")
-        with Cluster("device-fleet 607106784884"):
-            fleet = Organizations("Fleet\ntailnet 内からのみ")
         with Cluster("lab-seccamp26d2 931932531320"):
             lab = IAMRole("apply")
 
@@ -98,9 +95,5 @@ with Diagram(
     cflogin >> Edge(color=ALLOW, xlabel="読み取り") >> cf
     ai >> Edge(color=DENY, style="dashed", xlabel="✕ 読めない") >> cflogin
     gh >> Edge(color=ROOT, xlabel="IaC CI") >> cf
-    gh >> Edge(color=ALLOW, xlabel="配布 CI + approve") >> fleet
-    fleet >> Edge(color=ROOT, style="bold", xlabel="管理") >> air
-    fleet >> Edge(color=ROOT, style="bold", xlabel="管理") >> studio
 
-    for dst, why in [(studio, "書込禁止"), (fleet, "到達禁止")]:
-        msa2 >> Edge(color=DENY, style="dashed", xlabel=f"✕ {why}") >> dst
+    msa2 >> Edge(color=DENY, style="dashed", xlabel="✕ 書込禁止") >> studio

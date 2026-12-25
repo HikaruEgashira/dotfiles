@@ -13,7 +13,7 @@ _:
     ../../modules/darwin/t3code.nix
     ../../modules/darwin/telemetry.nix
     ../../modules/darwin/tailscale-ssh.nix
-    ../../modules/darwin/fleet.nix
+    ../../modules/darwin/fleet-retire.nix
     ../../modules/darwin/sudo-agent-auth.nix
   ];
 

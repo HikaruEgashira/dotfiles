@@ -89,7 +89,7 @@ sed -i '' 's|gh-intel@gypxy/v.*|gh-intel@gypxy/vX.Y.Z|' modules/programs/aqua/aq
 aqua update-checksum -a --prune
 # 2. Mac: cosign bundle と sha256 を検証し、asset を ms-a2 の store に入れる
 scripts/gypxy-seed.sh ms-a2
-# 3. merge する。ms-a2 は main を自動で取得し、ユーザー層を含む NixOS 世代を適用する (docs/fleet.md)。反映を確かめる
+# 3. merge する。ms-a2 は main を自動で取得し、ユーザー層を含む NixOS 世代を適用する (docs/ms-a2-deploy.md)。反映を確かめる
 ssh ms-a2 'nixos-version --configuration-revision; systemctl --user status gypxy --no-pager'
 ```
 
@@ -318,12 +318,12 @@ host の `SSH_AUTH_SOCK` は認証 agent を指す。git は `gpg.ssh.program` �
 
 `flake.nix` の `gitSigningHost` が `modules/programs/git.nix` の `signingKeys` から署名用の 1 件を選び、`user.signingKey` に `key::` を付けて設定する。全端末の公開鍵と過去の署名を検証する `legacySigningPubKey` から、重複を除いて `~/.config/git/allowed_signers` を生成する。端末別の値が同じでも秘密鍵の所在や登録状況までは分からない。
 
-| 端末        | Git 署名公開鍵            | 署名設定の反映 (更新後の main、`~/dotfiles` で実行)                                                                          | 来歴 / sudo の公開鍵                                         |
-| ----------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| MacBook Air | `signingKeys.macbook-air` | `nix run .#homeConfigurations.hikae.activationPackage`                                                                       | 来歴を署名・検証。sudo 鍵の agent を Studio に転送 (§3.1.1)  |
-| Mac Studio  | `signingKeys.mac-studio`  | `nix run '.#homeConfigurations."hikae@mac-studio".activationPackage'`                                                        | 来歴を検証。sudo は Studio の `/etc/ssh/air-studio-sudo.pub` |
-| ms-a2       | `signingKeys.ms-a2`       | [pull-cd](fleet.md#ms-a2-の-nixos-配布) が Home Manager 込みの NixOS を適用。`nixos-version --configuration-revision` で確認 | Mac の来歴検証と sudo 鍵の転送は対象外                       |
-| WSL         | `signingKeys.wsl`         | `nix run '.#homeConfigurations."hikae@wsl".activationPackage'`。Windows の Git 設定も interop が有効なときに更新 (§6.1)      | 同上                                                         |
+| 端末        | Git 署名公開鍵            | 署名設定の反映 (更新後の main、`~/dotfiles` で実行)                                                                     | 来歴 / sudo の公開鍵                                         |
+| ----------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| MacBook Air | `signingKeys.macbook-air` | `nix run .#homeConfigurations.hikae.activationPackage`                                                                  | 来歴を署名・検証。sudo 鍵の agent を Studio に転送 (§3.1.1)  |
+| Mac Studio  | `signingKeys.mac-studio`  | `nix run '.#homeConfigurations."hikae@mac-studio".activationPackage'`                                                   | 来歴を検証。sudo は Studio の `/etc/ssh/air-studio-sudo.pub` |
+| ms-a2       | `signingKeys.ms-a2`       | [pull-cd](ms-a2-deploy.md) が Home Manager 込みの NixOS を適用。`nixos-version --configuration-revision` で確認         | Mac の来歴検証と sudo 鍵の転送は対象外                       |
+| WSL         | `signingKeys.wsl`         | `nix run '.#homeConfigurations."hikae@wsl".activationPackage'`。Windows の Git 設定も interop が有効なときに更新 (§6.1) | 同上                                                         |
 
 SSH 認証公開鍵は利用する接続先の `~/.ssh/authorized_keys` で管理する。Tailscale SSH の認可は tailnet ACL による。来歴の署名者は両 Mac が [`.github/provenance/allowed_signers`](#反映前の来歴検証) から読む。
 
@@ -410,9 +410,13 @@ defaults read /Library/Preferences/com.apple.SoftwareUpdate | grep -E 'Automatic
 # AutomaticCheckEnabled = 1, AutomaticDownload = 1, AutomaticallyInstallMacOSUpdates = 0, CriticalUpdateInstall = 1
 ```
 
-### 3.6 Fleet による端末管理
+### 3.6 組織ベースラインの確認
 
-`docs/fleet.md` を参照。
+`modules/darwin/org-baseline.nix` と `modules/darwin/security.nix` が組織共通の統制 (Firewall・更新設定の読み戻し検証) を担う。端末の準拠状態は次のコマンドで確認する。個人データと秘密を含まない JSON を出し、不合格なら 0 以外で終了する。Mac では macOS の設定と、`nix run .#switch` で適用した commit を調べる。
+
+```bash
+bash scripts/org-baseline-check.sh --expected-sha "$(git rev-parse origin/main)"
+```
 
 ### 3.7 ARTEX をローカル専用で常駐させる (module: `modules/programs/artex.nix`)
 
@@ -449,7 +453,7 @@ tailscale serve status # Mac Studio は tailnet 中継: :8787 (ARTEX) / :8765 (l
 Tailnet Lock は有効で、信頼する署名鍵は mac-studio と macbook-air である。ms-a2 は低区分なので署名鍵にしない。署名のない node は tailnet に参加しても他の node から見えない。そのため、Tailscale の制御面が侵害されても、勝手に node を足して通信を傍受することはできない。
 
 - 解除用の secret: 1 つは mac-studio の Secure Enclave 宛てに age で暗号化して `~/.config/secrets/tailnet-lock-disablement.age` に置く。復号は `age -d -i ~/.config/secrets/age-se.txt` で行う。この鍵の access control は `none` (§4.6)。もう 1 つは Tailscale support に預けている (`--gen-disablement-for-support`)。解除する場合は `tailscale lock disable <secret>` を使う。
-- 新しい node の追加: 参加させたあと mac-studio で `tailscale lock status` を実行し、locked out の一覧から node key を確認して `tailscale lock sign <nodekey:...>` で署名する。Fleet の ECS node (`tag:fleet`) は `TS_AUTH_ONCE` で初回に一度だけ参加するので、初回だけ署名すればよい。
+- 新しい node の追加: 参加させたあと mac-studio で `tailscale lock status` を実行し、locked out の一覧から node key を確認して `tailscale lock sign <nodekey:...>` で署名する。
 - 署名鍵の追加: 追加する端末で `tailscale lock status` を実行して `tlpub:` 鍵を確認し、mac-studio で `tailscale lock add <tlpub:...>` を実行する。
 - exit node: mac-studio が広告し、`iac-tailscale` の `autoApprovers.exitNode` (`autogroup:member`) が承認する。スマホと macbook-air は外出先で `tailscale set --exit-node=mac-studio --exit-node-allow-lan-access` を使う。
 
@@ -941,7 +945,7 @@ CI には署名鍵を置かない。署名は macbook-air の Secretive (Secure 
 2. `.github/provenance/allowed_signers` に `owner namespaces="hikaevi-provenance" ecdsa-sha2-nistp256 <Base64>` の形式で 1 行追加する。`<Base64>` はコピーした公開鍵の第 2 フィールドである。他の署名者の行は保持する。Air の GitHub App は読み取り専用なので、公開鍵だけを開発機に渡し、署名付き commit の PR を main に入れる。
 3. 両 Mac で以下の手順 1 を実行し、Air で新鍵を使って来歴を生成する。Studio でも手順 3 で検証する。通常の交換では、成功後に旧鍵の行だけを外す PR を merge し、両 Mac で main を更新して、その main の来歴を作り直す。漏洩時は手順 2 の PR で旧鍵を外す。紛失時も旧鍵による署名は不要である。
 
-Mac への適用 ([ms-a2 は pull-cd で配布](fleet.md#ms-a2-の-nixos-配布)):
+Mac への適用 ([ms-a2 は pull-cd で配布](ms-a2-deploy.md)):
 
 1. Air と適用先の `~/dotfiles` で追跡ファイルの未 commit 変更を退避し、main で `git fetch origin main && git merge --ff-only origin/main` を実行する。各 Mac で `git rev-parse HEAD origin/main` の出力がすべて同じ commit であることを確かめる。
 2. Air: `SSH_AUTH_SOCK=~/Library/Containers/com.maxgoedjen.Secretive.SecretAgent/Data/socket.ssh python3 -I scripts/provenance-attest.py --key ~/.ssh/dotfiles-provenance.pub` を実行する。Touch ID で署名し、来歴は git 管理外の `.github/provenance/attestation.json` に書き出されて、その場で検証される。

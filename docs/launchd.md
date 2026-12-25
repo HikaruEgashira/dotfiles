@@ -85,7 +85,6 @@ GUI アプリが登録する background item は次のとおり（app 側が管�
 | ---------------------------------- | ---------------------------------- | ------------- | -------------------------------------------------- |
 | `org.nixos.nix-daemon`             | nix-darwin                         | 常駐          | Nix daemon                                         |
 | `org.nixos.darwin-store`           | `modules/darwin/nix.nix`           | boot          | System Keychain で Store を解除・マウント          |
-| `org.nixos.fleet-enroll`           | `modules/darwin/fleet.nix`         | boot + 1h     | 未登録の間だけ fleetd を作って入れる               |
 | `com.tailscale.tailscaled`         | `modules/darwin/tailscale-ssh.nix` | 常駐          | OSS 版 Tailscale と Tailscale SSH を提供           |
 | `dev.egahika.tailscale-gui-retire` | `modules/darwin/tailscale-ssh.nix` | boot + 1 分毎 | OSS 版の接続と SSH の有効化を確認後に GUI 版を撤去 |
 
@@ -112,6 +111,12 @@ linux host では launchd の代わりに Home Manager が systemd user service 
 | `com.google.keystone.{agent,xpcservice}`                                    | plist が空 dict だった。`/Library/Google/GoogleSoftwareUpdate` も空    |
 | `com.cloudflare.cloudflared` daemon                                         | token ファイル欠落で起動失敗。CLI は nix (`pkgs.cloudflared`) で足りる |
 | `net.tunnelblick.tunnelblick.tunnelblickd`、`net.tunnelblick.launcher`、app | VPN プロファイルが空。`openvpn` は nix 管理                            |
+
+Fleet は所有者の決定 (2026-12-26) で撤去した。`org.nixos.fleet-enroll` は宣言から外したので、次の `nix run .#switch` で消える。`com.fleetdm.orbit` と `/opt/orbit` は `modules/darwin/fleet-retire.nix` が同じ switch の中で消す。全 Mac で消えたことを確認したら、この module も消す。
+
+```bash
+ls /Library/LaunchDaemons/com.fleetdm.orbit.plist /Library/LaunchDaemons/org.nixos.fleet-enroll.plist /opt/orbit   # すべて No such file
+```
 
 ## 検知
 
