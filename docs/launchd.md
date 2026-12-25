@@ -14,38 +14,39 @@ nix run ~/dotfiles#launchd-audit                        # 野良 agent の検知
 
 ## user domain (`~/Library/LaunchAgents`)
 
-| Label                                 | 管理                                                       | 起動            | 備考                                                                                           |
-| ------------------------------------- | ---------------------------------------------------------- | --------------- | ---------------------------------------------------------------------------------------------- |
-| `dev.egahika.ssh-agent`               | home-manager (`modules/programs/ssh.nix`)                  | 常駐            | 認証用 SSH agent (`id_ed25519`) と socket を管理                                               |
-| `dev.egahika.ssh-add`                 | home-manager (`modules/programs/ssh.nix`)                  | login           | agent 起動後に鍵を登録                                                                         |
-| `dev.egahika.ssh-sign-agent`          | home-manager (`modules/programs/ssh.nix`)                  | 常駐            | 署名専用 SSH agent (`id_ed25519_sign`)。sandbox に渡す唯一の ssh socket                        |
-| `dev.egahika.ssh-sign-add`            | home-manager (`modules/programs/ssh.nix`)                  | login           | 署名 agent 起動後に署名鍵を登録                                                                |
-| `dev.egahika.ghtkn-agent`             | home-manager (`modules/programs/ghtkn.nix`)                | 常駐            | `ghauth` が unlock と auth を吸収                                                              |
-| `dev.egahika.aws-cred-agent`          | home-manager (`modules/programs/aws.nix`)                  | 常駐            | sandbox へ短寿命 STS credential を socket で配る                                               |
-| `dev.egahika.aws-cred-admin-agent`    | home-manager (`modules/programs/aws.nix`)                  | 常駐            | 管理用 AWS broker。sandbox から接続できない専用 socket を使う                                  |
-| `dev.egahika.gypxy`                   | home-manager (`modules/programs/gypxy.nix`)                | 常駐            | 端末ごとの loopback で GitHub 向け git 通信を中継                                              |
-| `dev.egahika.browser-auth-approver`   | home-manager (`modules/programs/browser-auth/default.nix`) | 常駐            | MacBook Air でブラウザ認証の承認要求を受ける                                                   |
-| `dev.egahika.browser-auth-serve`      | home-manager (`modules/programs/browser-auth/default.nix`) | 5 分毎 + login  | MacBook Air で Tailscale Serve の設定を再適用                                                  |
-| `com.superlogical.rex.server.*`       | Rex 自己管理                                               | app 起動時      | 64 hex の suffix を許容                                                                        |
-| `dev.herdr.server.*`                  | herdr 自己管理                                             | server 起動時   | PID 等の suffix を許容                                                                         |
-| `dev.egahika.dotfiles-sync`           | home-manager (`modules/programs/dotfiles-sync.nix`)        | 毎日 09:00      | main 追従 + 再 activation                                                                      |
-| `dev.egahika.clean-worktree`          | home-manager (`modules/programs/clean-worktree.nix`)       | 毎週月 09:30    | 未ロック・clean・branch 付きでマージ済みか 7 日超未使用の worktree を削除                      |
-| `dev.egahika.disk-maintenance`        | home-manager (`modules/programs/disk-maintenance.nix`)     | 6h 毎 + login   | 空き率連動の容量回収 + ghq clone 棚卸し (dry-run)                                              |
-| `dev.egahika.resource-audit`          | home-manager (`modules/programs/disk-maintenance.nix`)     | 10 分毎 + login | メモリ圧力と HOME の空き率を記録し、圧力上昇・容量不足・判定不能を通知                         |
-| `dev.egahika.claude-otel-collector`   | home-manager (`modules/programs/claude-otel.nix`)          | 常駐            | Claude Code の telemetry を `127.0.0.1:4318` で受け、ディスクの queue から再送                 |
-| `dev.egahika.claude-otel-refresh`     | home-manager (`modules/programs/claude-otel.nix`)          | 30 分毎 + login | otel.gh-intel.com の Access token を更新、期限 3 日前に承認を求める                            |
-| `dev.egahika.opencode-service-health` | home-manager (`modules/programs/harness/opencode.nix`)     | 毎日 09:05      | stale service の preflight (`port 49374`)                                                      |
-| `dev.egahika.pi-extensions-update`    | home-manager (`modules/programs/harness/pi.nix`)           | 毎日 09:10      | npm extension の固定版と git extension の固定 SHA を再適用                                     |
-| `dev.egahika.nuphy-kvm-switch`        | home-manager (`modules/programs/nuphy-kvm.nix`)            | 常駐            | Mac-Studio のみ。NuPhy の接続先に DELL の HDMI 入力を追従させる                                |
-| `dev.egahika.nuphy-snap`              | home-manager (`modules/programs/nuphy-kvm.nix`)            | 常駐            | Caps レイヤのパッド/ヒント hotkey。Accessibility 許可が必要                                    |
-| `dev.egahika.omlx`                    | home-manager (`modules/programs/studio-agents`)            | 常駐            | Mac Studio のみ。`~/Applications/oMLX.app` の推論 server を `127.0.0.1:18372` で動かす         |
-| `dev.egahika.studio-t3-login`         | home-manager (`modules/programs/studio-agents`)            | login           | Mac Studio のみ。login の 90 秒後、署名を検証した T3 Code が動いていなければ起動               |
-| `dev.egahika.studio-tail-monitor`     | home-manager (`modules/programs/studio-agents`)            | 1 分毎 + login  | Mac Studio のみ。T3 Code・tailscaled・休止設定の観測を `~/Library/Application Support/` に記録 |
-| `com.claude.caffeinate`               | home-manager (`modules/programs/harness/claude.nix`)       | 常駐            | claude 実行中だけ sleep 抑止                                                                   |
-| `com.atlassian.twg.upkeep`            | **twg 自己管理** (`twg upkeep enable`)                     | 12 分間隔       | OAuth refresh + upgrade check                                                                  |
-| `dev.egahika.artex`                   | home-manager (`modules/programs/artex.nix`)                | 常駐            | `127.0.0.1:8787`、tailnet には `tailscale serve :8787` で中継 (tailnet only)                   |
-| `dev.egahika.artex-postgres`          | home-manager (`modules/programs/artex.nix`)                | 常駐            | ARTEX 用 Postgres、unix socket `~/.local/share/artex/run` のみ、scram-sha-256                  |
-| `com.google.GoogleUpdater.wake`       | vendor (GoogleUpdater.app)                                 | 1 時間間隔      | Chrome/Google app 更新                                                                         |
+| Label                                 | 管理                                                       | 起動             | 備考                                                                                                  |
+| ------------------------------------- | ---------------------------------------------------------- | ---------------- | ----------------------------------------------------------------------------------------------------- |
+| `dev.egahika.ssh-agent`               | home-manager (`modules/programs/ssh.nix`)                  | 常駐             | 認証用 SSH agent (`id_ed25519`) と socket を管理                                                      |
+| `dev.egahika.ssh-add`                 | home-manager (`modules/programs/ssh.nix`)                  | login            | agent 起動後に鍵を登録                                                                                |
+| `dev.egahika.ssh-sign-agent`          | home-manager (`modules/programs/ssh.nix`)                  | 常駐             | 署名専用 SSH agent (`id_ed25519_sign`)。sandbox に渡す唯一の ssh socket                               |
+| `dev.egahika.ssh-sign-add`            | home-manager (`modules/programs/ssh.nix`)                  | login            | 署名 agent 起動後に署名鍵を登録                                                                       |
+| `dev.egahika.ghtkn-agent`             | home-manager (`modules/programs/ghtkn.nix`)                | 常駐             | `ghauth` が unlock と auth を吸収                                                                     |
+| `dev.egahika.aws-cred-agent`          | home-manager (`modules/programs/aws.nix`)                  | 常駐             | sandbox へ短寿命 STS credential を socket で配る                                                      |
+| `dev.egahika.aws-cred-admin-agent`    | home-manager (`modules/programs/aws.nix`)                  | 常駐             | 管理用 AWS broker。sandbox から接続できない専用 socket を使う                                         |
+| `dev.egahika.gypxy`                   | home-manager (`modules/programs/gypxy.nix`)                | 常駐             | 端末ごとの loopback で GitHub 向け git 通信を中継                                                     |
+| `dev.egahika.browser-auth-approver`   | home-manager (`modules/programs/browser-auth/default.nix`) | 常駐             | MacBook Air でブラウザ認証の承認要求を受ける                                                          |
+| `dev.egahika.browser-auth-serve`      | home-manager (`modules/programs/browser-auth/default.nix`) | 5 分毎 + login   | MacBook Air で Tailscale Serve の設定を再適用                                                         |
+| `com.superlogical.rex.server.*`       | Rex 自己管理                                               | app 起動時       | 64 hex の suffix を許容                                                                               |
+| `dev.herdr.server.*`                  | herdr 自己管理                                             | server 起動時    | PID 等の suffix を許容                                                                                |
+| `dev.egahika.dotfiles-sync`           | home-manager (`modules/programs/dotfiles-sync.nix`)        | 毎日 09:00       | main 追従 + 再 activation                                                                             |
+| `dev.egahika.clean-worktree`          | home-manager (`modules/programs/clean-worktree.nix`)       | 毎週月 09:30     | 未ロック・clean・branch 付きでマージ済みか 7 日超未使用の worktree を削除                             |
+| `dev.egahika.disk-maintenance`        | home-manager (`modules/programs/disk-maintenance.nix`)     | 6h 毎 + login    | 空き率連動の容量回収 + ghq clone 棚卸し (dry-run)                                                     |
+| `dev.egahika.resource-audit`          | home-manager (`modules/programs/disk-maintenance.nix`)     | 10 分毎 + login  | メモリ圧力と HOME の空き率を記録し、圧力上昇・容量不足・判定不能を通知                                |
+| `dev.egahika.claude-otel-collector`   | home-manager (`modules/programs/claude-otel.nix`)          | 常駐             | Claude Code の telemetry を `127.0.0.1:4318` で受け、ディスクの queue から再送                        |
+| `dev.egahika.claude-otel-refresh`     | home-manager (`modules/programs/claude-otel.nix`)          | 30 分毎 + login  | otel.gh-intel.com の Access token を更新、期限 3 日前に承認を求める                                   |
+| `dev.egahika.opencode-service-health` | home-manager (`modules/programs/harness/opencode.nix`)     | 毎日 09:05       | stale service の preflight (`port 49374`)                                                             |
+| `dev.egahika.pi-extensions-update`    | home-manager (`modules/programs/harness/pi.nix`)           | 毎日 09:10       | npm extension の固定版と git extension の固定 SHA を再適用                                            |
+| `dev.egahika.nuphy-kvm-switch`        | home-manager (`modules/programs/nuphy-kvm.nix`)            | 常駐             | Mac-Studio のみ。NuPhy の接続先に DELL の HDMI 入力を追従させる                                       |
+| `dev.egahika.nuphy-snap`              | home-manager (`modules/programs/nuphy-kvm.nix`)            | 常駐             | Caps レイヤのパッド/ヒント hotkey。Accessibility 許可が必要                                           |
+| `dev.egahika.artifact-purge`          | home-manager (`modules/programs/studio-agents`)            | 1 時間毎 + login | Mac Studio のみ。hikaevi-personal の Actions artifact のうち、run の中だけで使うものを 1 時間後に消す |
+| `dev.egahika.omlx`                    | home-manager (`modules/programs/studio-agents`)            | 常駐             | Mac Studio のみ。`~/Applications/oMLX.app` の推論 server を `127.0.0.1:18372` で動かす                |
+| `dev.egahika.studio-t3-login`         | home-manager (`modules/programs/studio-agents`)            | login            | Mac Studio のみ。login の 90 秒後、署名を検証した T3 Code が動いていなければ起動                      |
+| `dev.egahika.studio-tail-monitor`     | home-manager (`modules/programs/studio-agents`)            | 1 分毎 + login   | Mac Studio のみ。T3 Code・tailscaled・休止設定の観測を `~/Library/Application Support/` に記録        |
+| `com.claude.caffeinate`               | home-manager (`modules/programs/harness/claude.nix`)       | 常駐             | claude 実行中だけ sleep 抑止                                                                          |
+| `com.atlassian.twg.upkeep`            | **twg 自己管理** (`twg upkeep enable`)                     | 12 分間隔        | OAuth refresh + upgrade check                                                                         |
+| `dev.egahika.artex`                   | home-manager (`modules/programs/artex.nix`)                | 常駐             | `127.0.0.1:8787`、tailnet には `tailscale serve :8787` で中継 (tailnet only)                          |
+| `dev.egahika.artex-postgres`          | home-manager (`modules/programs/artex.nix`)                | 常駐             | ARTEX 用 Postgres、unix socket `~/.local/share/artex/run` のみ、scram-sha-256                         |
+| `com.google.GoogleUpdater.wake`       | vendor (GoogleUpdater.app)                                 | 1 時間間隔       | Chrome/Google app 更新                                                                                |
 
 Mac Studio では `flake.nix` の `mkStudioHome` が `claude-otel.nix` を無効にするため、`dev.egahika.claude-otel-collector` と `dev.egahika.claude-otel-refresh` は起動しない。
 

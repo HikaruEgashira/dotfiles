@@ -29,8 +29,38 @@ step 1480 unreachable miss
 # 180 秒を超える空白は連続とみなさない
 step 2000 unreachable miss
 
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+# 一覧の query は本物の jq で評価し、削除は記録だけする
+cat >"$tmp/gh" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+"api rate_limit"*) echo "${BUDGET:-true}" ;;
+*"-X DELETE"*) echo "${@: -1}" >>"$TMP_DIR/deleted" ;;
+*) jq -r "${@: -1}" "$TMP_DIR/artifacts.json" ;;
+esac
+STUB
+chmod +x "$tmp/gh"
+jq -n '
+  def item($id; $name; $age): {id: $id, name: $name, expired: false, created_at: (now - $age | todate)};
+  {artifacts: ([
+    item(1; "intake-source-1"; 7200), item(2; "activation"; 7200), item(3; "intake-source-2"; 600),
+    (item(4; "info"; 7200) | .expired = true)
+  ] + ([
+    "lambda-arm64", "claude-quota", "x-claude-quota", "usage", "x-usage", "agent", "x-agent", "repair-transcript-1",
+    "securefix-0a", "doctor-state-1", "actions-duration-observations", "convergence-snapshot"
+  ] | to_entries | map(item(.key + 10; .value; 7200))))}' >"$tmp/artifacts.json"
+purge() { TMP_DIR=$tmp PURGE_GH=$tmp/gh PURGE_PACE=0 bash "$root/modules/programs/studio-agents/artifact-purge.sh"; }
+BUDGET=false purge | grep -q 'deleted=0 failed=0 deferred=1'
+[ ! -e "$tmp/deleted" ]
+purge | grep -q 'deleted=2 failed=0 deferred=0'
+[ "$(sed 's|.*/||' "$tmp/deleted" | xargs)" = '1 2' ] || {
+  echo "FAIL: purge deleted $(xargs <"$tmp/deleted")" >&2
+  exit 1
+}
+
 agents='homeConfigurations."hikae@mac-studio".config.launchd.agents'
-for name in studio-t3-login studio-tail-monitor; do
+for name in studio-t3-login studio-tail-monitor artifact-purge; do
   script=$(nix eval --raw "$root#$agents.$name.config.ProgramArguments" --apply 'a: builtins.elemAt a (builtins.length a - 1)')
   [[ $script == /nix/store/* ]] || {
     printf 'FAIL: %s runs %s outside the store\n' "$name" "$script" >&2

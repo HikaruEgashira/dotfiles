@@ -6,6 +6,24 @@ let
 in
 {
   launchd.agents = {
+    artifact-purge = {
+      enable = true;
+      config = {
+        Label = "dev.egahika.artifact-purge";
+        ProcessType = "Background";
+        ProgramArguments = [
+          "/bin/bash"
+          "-p"
+          "${./artifact-purge.sh}"
+        ];
+        EnvironmentVariables.PURGE_GH = "${config.home.profileDirectory}/bin/gh";
+        RunAtLoad = true;
+        StartInterval = 60 * 60;
+        StandardOutPath = "${home}/Library/Logs/artifact-purge.log";
+        StandardErrorPath = "${home}/Library/Logs/artifact-purge.log";
+      };
+    };
+
     omlx = {
       enable = true;
       config = {
