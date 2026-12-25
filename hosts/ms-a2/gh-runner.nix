@@ -1,5 +1,5 @@
 # HikaruEgashira・plenoai・gh-intel の self-hosted runner ホスト。仕組みは nix-ephemeral-runner の NixOS module にあり、
-# ここではこのホストの容量と接続先だけを宣言する。broker と queue は iac-aws projects/github-runners (local-broker.tf)。
+# ここではこのホストの容量と接続先だけを宣言する。broker と queue は gh-intel/gh-intel packages/github-runners (local-broker.tf)。
 # ホストは GitHub のトークンを持たない。TPM 鍵 + IAM Roles Anywhere で broker だけを呼ぶ。
 { inputs, lib, ... }:
 {
@@ -63,14 +63,15 @@
 
     base.extraSetup = "npm install -g --ignore-scripts @earendil-works/pi-coding-agent@1.2.0";
 
-    # 秘密ではない。iac-aws projects/github-runners の terraform output local_broker
+    # 秘密ではない。gh-intel/gh-intel packages/github-runners の terraform output local_broker
+    # REPLACE_AFTER_APPLY の 3 つは apply で決まる。埋めるまで評価が落ち、ホストには適用されない
     broker = {
       region = "ap-northeast-1";
-      url = "https://ko6jpcgsic57fowjgj3hceeg340zulxw.lambda-url.ap-northeast-1.on.aws/";
-      queueUrl = "https://sqs.ap-northeast-1.amazonaws.com/951872725222/hikae-runners-local-queued";
-      trustAnchorArn = "arn:aws:rolesanywhere:ap-northeast-1:951872725222:trust-anchor/a4730e6c-c246-4e3e-ac33-3ad4d2c0c50f";
-      profileArn = "arn:aws:rolesanywhere:ap-northeast-1:951872725222:profile/046c5d13-7bde-4e26-89ff-4edff541c6a4";
-      roleArn = "arn:aws:iam::951872725222:role/hikae-runners-local-host";
+      url = throw "REPLACE_AFTER_APPLY: output local_broker.url";
+      queueUrl = "https://sqs.ap-northeast-1.amazonaws.com/034111987897/gh-intel-runners-local-queued";
+      trustAnchorArn = throw "REPLACE_AFTER_APPLY: output local_broker.trust_anchor_arn";
+      profileArn = throw "REPLACE_AFTER_APPLY: output local_broker.profile_arn";
+      roleArn = "arn:aws:iam::034111987897:role/gh-intel-runners/gh-intel-runners-local-host";
     };
   };
 }
