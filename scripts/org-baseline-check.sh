@@ -132,11 +132,6 @@ extract_pending_update_dates() {
 }
 
 os_name="${ORG_BASELINE_OS:-$(uname -s)}"
-orbit_dir="${ORBIT_DIR:-/opt/orbit}"
-enrolled=false
-if [ -d "$orbit_dir" ]; then
-  enrolled=true
-fi
 
 disk_encryption=false
 disk_encryption_status="unknown"
@@ -278,8 +273,8 @@ if [ "$os_name" = "Darwin" ]; then
     fi
   fi
 
-  dotfiles_plist="${DOTFILES_PLIST:-/var/db/dotfiles}"
-  raw_sha=$("$defaults_bin" read "$dotfiles_plist" rev 2>/dev/null || true)
+  darwin_version_bin="${DARWIN_VERSION_BIN:-/run/current-system/sw/bin/darwin-version}"
+  raw_sha=$("$darwin_version_bin" --configuration-revision 2>/dev/null || true)
   if [[ $raw_sha =~ ^[0-9a-f]{40}$ ]]; then
     applied_sha="$raw_sha"
   fi
@@ -324,8 +319,7 @@ else
 fi
 
 overall_ok=false
-if [ "$enrolled" = true ] &&
-  [ "$disk_encryption" = true ] &&
+if [ "$disk_encryption" = true ] &&
   [ "$screen_lock_ok" = true ] &&
   [ "$os_updates_ok" = true ] &&
   [ "$firewall_enabled" = true ] &&
@@ -347,10 +341,9 @@ fi
 
 cat <<EOF
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "checked_at": "$checked_at",
   "os_family": "$os_family",
-  "enrolled": $enrolled,
   "expected_sha": $expected_sha_json,
   "applied_sha": $sha_json,
   "applied_sha_status": "$applied_sha_status",

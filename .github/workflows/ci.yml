@@ -11,7 +11,7 @@ on:
 permissions:
   contents: read
 # 1 つのイベントにつき 1 run (2026-11-29、所有者の決定): fetchurl-provenance は validate の background の
-# step になり、PR は 1 runner。promote は environment deploy の承認を待つので別の job に残す。
+# step になり、PR は 1 runner。
 jobs:
   validate:
     timeout-minutes: 30
@@ -70,8 +70,6 @@ jobs:
             run: python3 tests/aqua-provenance-ledger.py
           - name: Guard fetchurl provenance ledger
             run: python3 tests/fetchurl-provenance.py
-          - name: Test Fleet controller
-            run: python3 -I tests/fleet-controller.py
       - name: Test encrypted Store unlock
         timeout-minutes: 5
         run: nix shell --inputs-from . nixpkgs#python3 --command python3 tests/nix-store.py
@@ -138,48 +136,3 @@ jobs:
           echo "  $h1"
       - name: Wait for the fetchurl signatures
         wait-all:
-
-  # CI を通った main だけを deploy に進める。Fleet controller (scripts/fleet-controller.py、AWS device-fleet) はこの ref だけを端末へ配る
-  promote:
-    needs: [validate]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    # deploy は全 Mac に root で配られるため、HikaruEgashira の approve を待つ
-    environment: deploy
-    timeout-minutes: 5
-    runs-on: ubuntu-24.04
-    # deploy の ruleset は deploy key だけを通す。秘密鍵は GitHub に置かず、environment deploy に固定した OIDC role で Secrets Manager から取る
-    permissions:
-      contents: read
-      id-token: write
-    # 承認待ちの run も group を占有する。false だと古い承認待ちが以後の承認要求をすべて塞ぐ。push は非 force の ff なので途中で止めても deploy は壊れない
-    concurrency:
-      group: promote-deploy
-      cancel-in-progress: true
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          # 浅い clone では deploy の commit が手元に無く、push が fast-forward を確かめられず fetch first で拒否される
-          fetch-depth: 0
-      - uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
-        with:
-          role-to-assume: arn:aws:iam::951872725222:role/dotfiles-deploy
-          aws-region: ap-northeast-1
-      - name: Fast-forward deploy to the verified commit
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          key="$RUNNER_TEMP/deploy_key"
-          (umask 077; aws secretsmanager get-secret-value --secret-id dotfiles/deploy-key --query SecretString --output text > "$key")
-          trap 'rm -f "$key"' EXIT
-          echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > "$RUNNER_TEMP/known_hosts"
-          export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o UserKnownHostsFile=$RUNNER_TEMP/known_hosts -o StrictHostKeyChecking=yes"
-          # 非 force なので、後着の古い run が deploy を巻き戻すことはない
-          if ! git push "git@github.com:$REPO.git" "$SHA:refs/heads/deploy"; then
-            status=$(gh api "repos/$REPO/compare/$SHA...deploy" --jq .status)
-            [ "$status" = ahead ] || [ "$status" = identical ] || { echo "::error::deploy could not move to $SHA ($status)"; exit 1; }
-            echo "deploy is already ahead of $SHA"
-          fi

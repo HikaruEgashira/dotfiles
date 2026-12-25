@@ -42,7 +42,7 @@ if (SU_ACT_MODE=zero bash "$tmp/org-baseline-body" 2>/dev/null); then
 fi
 
 # 2. Verify scripts/org-baseline-check.sh across compliant, failing, and unknown states.
-mkdir -p "$tmp/bin" "$tmp/orbit"
+mkdir -p "$tmp/bin"
 sha="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 other_sha="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 
@@ -69,10 +69,6 @@ esac
 EOF
 cat >"$tmp/bin/defaults" <<'EOF'
 #!/bin/sh
-if [ "$2" = "/var/db/dotfiles" ] && [ "$3" = "rev" ]; then
-  [ -n "${T_SHA:-}" ] && echo "$T_SHA" && exit 0
-  exit 1
-fi
 case "${3:-}" in
   AutomaticCheckEnabled)
     [ "${T_SU_CHECK:-1}" = "error" ] && exit 1
@@ -163,6 +159,11 @@ else
   printf 'disk\npart\ncrypt\n'
 fi
 EOF
+cat >"$tmp/bin/darwin-version" <<'EOF'
+#!/bin/sh
+[ "$1" = "--configuration-revision" ] && [ -n "${T_SHA:-}" ] && echo "$T_SHA" && exit 0
+exit 1
+EOF
 cat >"$tmp/bin/nixos-version" <<'EOF'
 #!/bin/sh
 [ -n "${T_SHA:-}" ] && echo "$T_SHA" && exit 0
@@ -173,18 +174,17 @@ chmod +x "$tmp/bin/"*
 run_darwin() {
   ORG_BASELINE_OS=Darwin \
     ORG_BASELINE_NOW_EPOCH=1796358600 \
-    ORBIT_DIR="${T_ORBIT:-$tmp/orbit}" \
     FDESETUP_BIN="$tmp/bin/fdesetup" \
     SYSADMINCTL_BIN="$tmp/bin/sysadminctl" \
     DEFAULTS_BIN="$tmp/bin/defaults" \
     SOCKETFILTERFW_BIN="$tmp/bin/socketfilterfw" \
+    DARWIN_VERSION_BIN="$tmp/bin/darwin-version" \
     bash "$root/scripts/org-baseline-check.sh" "$@"
 }
 
 run_linux() {
   ORG_BASELINE_OS=Linux \
     ORG_BASELINE_NOW_EPOCH=1796358600 \
-    ORBIT_DIR="${T_ORBIT:-$tmp/orbit}" \
     FINDMNT_BIN="$tmp/bin/findmnt" \
     LSBLK_BIN="$tmp/bin/lsblk" \
     NIXOS_VERSION_BIN="$tmp/bin/nixos-version" \
@@ -198,7 +198,7 @@ import json, sys
 data = json.loads(sys.argv[1])
 sha = sys.argv[2]
 assert data["ok"] is True, data
-assert data["enrolled"] is True
+assert "enrolled" not in data
 assert data["expected_sha"] == sha
 assert data["applied_sha"] == sha
 assert data["applied_sha_ok"] is True
@@ -330,8 +330,7 @@ for case_env in \
   "T_SHA=$sha T_LOCK=slow" \
   "T_SHA=$sha T_LOCK=off" \
   "T_SHA=$sha T_SU_CHECK=0" \
-  "T_SHA=$sha T_FW=off" \
-  "T_SHA=$sha T_ORBIT=$tmp/missing-orbit"; do
+  "T_SHA=$sha T_FW=off"; do
   if eval "$case_env run_darwin --expected-sha $sha" >/dev/null; then
     echo "FAIL: expected non-compliant case to fail: $case_env" >&2
     exit 1
