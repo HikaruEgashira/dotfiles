@@ -64,13 +64,12 @@
     base.extraSetup = "npm install -g --ignore-scripts @earendil-works/pi-coding-agent@1.2.0";
 
     # 秘密ではない。gh-intel/gh-intel packages/github-runners の terraform output local_broker
-    # REPLACE_AFTER_APPLY の 3 つは apply で決まる。埋めるまで評価が落ち、ホストには適用されない
     broker = {
       region = "ap-northeast-1";
-      url = throw "REPLACE_AFTER_APPLY: output local_broker.url";
+      url = "https://xw76qtdglfp7xo4idczbkjbmyu0vpuuz.lambda-url.ap-northeast-1.on.aws/";
       queueUrl = "https://sqs.ap-northeast-1.amazonaws.com/034111987897/gh-intel-runners-local-queued";
-      trustAnchorArn = throw "REPLACE_AFTER_APPLY: output local_broker.trust_anchor_arn";
-      profileArn = throw "REPLACE_AFTER_APPLY: output local_broker.profile_arn";
+      trustAnchorArn = "arn:aws:rolesanywhere:ap-northeast-1:034111987897:trust-anchor/b8c7f6d4-2f83-4036-99a2-39a5cb171547";
+      profileArn = "arn:aws:rolesanywhere:ap-northeast-1:034111987897:profile/2d6e6454-3db3-4195-b09c-5939b8fd6e4c";
       roleArn = "arn:aws:iam::034111987897:role/gh-intel-runners/gh-intel-runners-local-host";
     };
   };
