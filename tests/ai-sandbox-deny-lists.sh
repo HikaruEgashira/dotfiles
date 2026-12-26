@@ -118,6 +118,7 @@ host_executed=(
   dotfiles/.git/hooks
   ghq/github.com/HikaruEgashira/ledger/scripts
   ghq/github.com/HikaruEgashira/ledger/app
+  ghq/github.com/HikaruEgashira/ledger/.ledger-state-dir
   ghq/github.com/HikaruEgashira/parsentry/target/release
   ghq/github.com/HikaruEgashira/parsentry/web
   Applications/oMLX.app
