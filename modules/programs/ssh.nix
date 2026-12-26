@@ -129,21 +129,6 @@ in
           ControlPath = "~/.ssh/mux-%r@%h:%p";
           ControlPersist = "10m";
         };
-        vultr = {
-          HostName = "45.76.196.181";
-          User = "linuxuser";
-        };
-        vultr2 = {
-          HostName = "45.76.196.181";
-          User = "linuxuser";
-          LocalForward = [
-            {
-              bind.port = 12345;
-              host.address = "2001:19f0:7001:5e49:5400:04ff:fef5:64b7";
-              host.port = 22;
-            }
-          ];
-        };
         # 宛先解決を tailscaled に任せ、DoH profile が ts.net を奪っても host 名で届くようにする
         "ms-a2 mac-studio macbook-air" = {
           User = "hikae";

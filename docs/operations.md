@@ -307,10 +307,10 @@ UCG の Encrypted DNS は LAN 発の平文 53 を宛先に関わらず gateway �
 
 Git 署名と SSH 認証は端末ごとに別々の鍵を発行し、秘密鍵を端末間でコピーしない。`modules/programs/ssh.nix` が用途ごとに agent と鍵の読み込みを設定する。来歴と sudo はそれぞれ Air の別の Secretive 鍵を使う。
 
-| 鍵                       | agent (launchd label)        | socket                               | 用途                          | sandbox                    |
-| ------------------------ | ---------------------------- | ------------------------------------ | ----------------------------- | -------------------------- |
-| `~/.ssh/id_ed25519`      | `dev.egahika.ssh-agent`      | `~/.local/state/ssh-agent.sock`      | ssh 認証 (vultr, `*.exe.xyz`) | 非公開                     |
-| `~/.ssh/id_ed25519_sign` | `dev.egahika.ssh-sign-agent` | `~/.local/state/ssh-sign-agent.sock` | git commit 署名のみ           | `SSH_AUTH_SOCK` として公開 |
+| 鍵                       | agent (launchd label)        | socket                               | 用途                   | sandbox                    |
+| ------------------------ | ---------------------------- | ------------------------------------ | ---------------------- | -------------------------- |
+| `~/.ssh/id_ed25519`      | `dev.egahika.ssh-agent`      | `~/.local/state/ssh-agent.sock`      | ssh 認証 (`*.exe.xyz`) | 非公開                     |
+| `~/.ssh/id_ed25519_sign` | `dev.egahika.ssh-sign-agent` | `~/.local/state/ssh-sign-agent.sock` | git commit 署名のみ    | `SSH_AUTH_SOCK` として公開 |
 
 GitHub への git 通信は HTTPS (ghtkn の credential helper) に限り、認証鍵は GitHub に登録しない。GitHub に登録するのは各端末の署名鍵 (Signing Key 種別) だけである。
 
