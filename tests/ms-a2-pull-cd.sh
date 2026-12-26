@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# hosts/ms-a2/pull-cd.sh の適用・延期・復元を、git と nix と systemd を差し替えて検証する
+# hosts/ms-a2/pull-cd.sh の適用・延期・復元と、repo を読めないときの動きを、git と nix と systemd を差し替えて検証する
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
@@ -17,6 +17,13 @@ case "$*" in
   *rev-parse*) echo new ;;
 esac
 SH
+# 今の世代の ms-a2-source。設定が fallback なら以前の repo を読む
+cat >"$work/bin/ms-a2-source" <<'SH'
+#!/usr/bin/env bash
+echo "${MS_A2_SOURCE_CONFIG:-own}" >>"$FAKE/fetched"
+[[ ${MS_A2_SOURCE_CONFIG:-own} == fallback || ! -e $FAKE/unreachable ]]
+SH
+printf '#!/usr/bin/env bash\n' >"$work/bin/sleep"
 cat >"$work/bin/nix" <<'SH'
 #!/usr/bin/env bash
 ln -sfn "$FAKE/new" candidate
@@ -44,12 +51,13 @@ generation() {
 #!/usr/bin/env bash
 case "\$1" in test | switch) ln -sfn "$dir" "$work/current" ;; esac
 SH
-  chmod +x "$dir/sw/bin/nixos-version" "$dir/bin/switch-to-configuration"
+  printf '#!/usr/bin/env bash\n[[ "$*" == check && ! -e %s-cannot-fetch ]]\n' "$dir" >"$dir/sw/bin/ms-a2-source"
+  chmod +x "$dir"/sw/bin/* "$dir/bin/switch-to-configuration"
   for unit in "${@:2}"; do touch "$dir/etc/systemd/system/$unit"; done
 }
 # 引数は新しい世代が宣言するサービス
 reset() {
-  rm -rf "$work/old" "$work/new" "$work/state"
+  rm -rf "$work/old" "$work/new" "$work/state" "$work/fetched" "$work/unreachable" "$work"/*-cannot-fetch
   mkdir "$work/state"
   generation old kept.service retired.service
   generation new "$@"
@@ -90,5 +98,43 @@ echo gh-job-1.service >"$work/jobs"
 run || fail "waiting for jobs must succeed"
 on old || fail "jobs: a fresh revision must wait"
 [[ ! -e $work/state/applied ]] || fail "jobs: a fresh revision must wait"
+
+reset kept.service
+touch "$work/unreachable"
+! run || fail "an unreachable repository must fail the run"
+on old || fail "unreachable: the current generation must keep running"
+[[ -z $(find "$work/state" -name rejected -o -name previous -o -name applied) ]] || fail "unreachable: nothing may be recorded"
+[[ $(cat "$work/fetched") == own ]] || fail "unreachable: no other repository may be read"
+
+reset kept.service
+touch "$work/new-cannot-fetch"
+! run || fail "a generation that cannot fetch must fail"
+on old || fail "cannot fetch: previous generation is not restored"
+[[ $(cat "$work/state/rejected") == new && ! -L $work/state/previous ]] || fail "cannot fetch: revision must be rejected"
+
+reset kept.service
+touch "$work/new-cannot-fetch" "$work/old-cannot-fetch"
+! run || fail "an outage must fail the run"
+on old || fail "outage: previous generation is not restored"
+[[ ! -e $work/state/rejected && ! -L $work/state/previous ]] || fail "outage: revision must be tried again"
+rm "$work"/*-cannot-fetch
+run || fail "outage: the next run must apply"
+on new || fail "outage: the next run must apply"
+
+reset kept.service
+rm "$work/new/sw/bin/ms-a2-source"
+run || fail "a former repository's generation must apply"
+on new || fail "a former repository's generation must apply"
+
+# 中継の世代は、この repo を読めるようになるまで以前の repo に従う
+export MS_A2_FALLBACK_SOURCE=fallback
+reset kept.service
+touch "$work/unreachable" "$work/new-cannot-fetch"
+run || fail "fallback: the former repository must apply"
+on new || fail "fallback: the former repository must apply"
+[[ $(tr '\n' ' ' <"$work/fetched") == "own fallback " ]] || fail "fallback: this repository must be tried first"
+reset kept.service
+run || fail "fallback: a readable repository must apply"
+[[ $(cat "$work/fetched") == own ]] || fail "fallback: a readable repository must not fall back"
 
 echo "ok: ms-a2 pull-cd"
