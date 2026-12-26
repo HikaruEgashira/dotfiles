@@ -142,13 +142,16 @@ let
   ++ hostExecuted;
 
   # sandbox 外で無人実行されるもの。git config は core.fsmonitor 等で任意コードを実行でき、
-  # ledger と parsentry の launchd agent は checkout 上の script と binary をそのまま実行する
+  # parsentry の launchd agent、ledger の installer と hook、gh の枠 (下の budget) は checkout の script と binary をそのまま
+  # 実行する。ledger の launchd agent は root 所有の /opt/ledger から動く (#380)
   hostExecuted = [
     "${home}/.config/git"
     "${home}/.gitconfig"
     "${home}/dotfiles/.git/hooks"
     "${home}/ghq/github.com/HikaruEgashira/ledger/scripts"
     "${home}/ghq/github.com/HikaruEgashira/ledger/app"
+    # sandbox 外の hook が書き込む DB の置き場所
+    "${home}/ghq/github.com/HikaruEgashira/ledger/.ledger-state-dir"
     "${home}/ghq/github.com/HikaruEgashira/parsentry/target/release"
     "${home}/ghq/github.com/HikaruEgashira/parsentry/web"
     "${home}/Applications/oMLX.app"
