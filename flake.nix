@@ -30,7 +30,7 @@
     };
     # commit で固定し、週次の lock 更新ではなく版を上げる PR で本番の runner を入れ替える
     nix-ephemeral-runner = {
-      url = "github:HikaruEgashira/nix-ephemeral-runner/96ffb95ab46d4a276583a14912109aad979e2fd4";
+      url = "github:HikaruEgashira/nix-ephemeral-runner/76e240e4bf5e6e5623de3e443f9a0d2b62ec378a";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     treefmt-nix = {
