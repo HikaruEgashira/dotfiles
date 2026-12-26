@@ -65,10 +65,13 @@ in
       restartIfChanged = false;
       path = with pkgs; [
         coreutils
-        git
+        gnugrep
         nix
+        source
         systemd
       ];
+      # この世代の間は、今までどおりこの repo の ms-a2-rollback を合図にする
+      environment.MS_A2_SOURCE_CONFIG = "${fallback}";
       serviceConfig = {
         Type = "oneshot";
         StateDirectory = "ms-a2-rollback";
