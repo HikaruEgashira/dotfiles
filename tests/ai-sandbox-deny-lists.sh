@@ -122,6 +122,10 @@ host_executed=(
   ghq/github.com/HikaruEgashira/parsentry/target/release
   ghq/github.com/HikaruEgashira/parsentry/web
   Applications/oMLX.app
+  .omlx/bin
+  .omlx/overlays
+  .omlx/patched
+  .omlx/patched.env
   .pi/agent/extensions
   .pi/agent/settings.json
   .pi/agent/models.json

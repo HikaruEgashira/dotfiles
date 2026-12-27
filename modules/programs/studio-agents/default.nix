@@ -28,8 +28,13 @@ in
       enable = true;
       config = {
         Label = "dev.egahika.omlx";
+        # ds4f-mac の scripts/omlx-patch.sh が置く wrapper を優先する。wrapper は overlay と app の版が
+        # 違えば無改造の omlx-cli を起動する。未導入の端末では omlx-cli を直接起動する
         ProgramArguments = [
-          "${home}/Applications/oMLX.app/Contents/MacOS/omlx-cli"
+          "/bin/sh"
+          "-c"
+          "if [ -x \"$0\" ]; then exec \"$0\" \"$@\"; fi; exec \"${home}/Applications/oMLX.app/Contents/MacOS/omlx-cli\" \"$@\""
+          "${home}/.omlx/bin/omlx-patched"
           "serve"
           "--model-dir"
           "${home}/.omlx/models"

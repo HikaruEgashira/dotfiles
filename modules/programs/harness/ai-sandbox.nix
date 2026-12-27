@@ -155,6 +155,11 @@ let
     "${home}/ghq/github.com/HikaruEgashira/parsentry/target/release"
     "${home}/ghq/github.com/HikaruEgashira/parsentry/web"
     "${home}/Applications/oMLX.app"
+    # launchd の推論 server と keepalive が実行する。patched.env は wrapper が shell として読み込む
+    "${home}/.omlx/bin"
+    "${home}/.omlx/overlays"
+    "${home}/.omlx/patched"
+    "${home}/.omlx/patched.env"
     # pi は extension をそのまま読み込み、settings.json の packages と npm / git の中身を毎日の更新ジョブが導入する。
     # models.json の apiKey は "!command" でコマンドを実行できる
     "${home}/.pi/agent/extensions"
