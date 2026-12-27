@@ -84,17 +84,17 @@
         ]
       },
       "locked": {
-        "lastModified": 1798108052,
-        "narHash": "sha256-BasPm0oRmFqhD9MOYDmah8LgL3JM/txAHxelwX3myxc=",
+        "lastModified": 1798370966,
+        "narHash": "sha256-vNz8V+cx67JsK36wguW/COyz/zG10QJ65lTqjeS3MoY=",
         "owner": "HikaruEgashira",
         "repo": "nix-ephemeral-runner",
-        "rev": "76e240e4bf5e6e5623de3e443f9a0d2b62ec378a",
+        "rev": "5d2f8c5289494a9c441c38924ba8c4c1023a77a2",
         "type": "github"
       },
       "original": {
         "owner": "HikaruEgashira",
         "repo": "nix-ephemeral-runner",
-        "rev": "76e240e4bf5e6e5623de3e443f9a0d2b62ec378a",
+        "rev": "5d2f8c5289494a9c441c38924ba8c4c1023a77a2",
         "type": "github"
       }
     },
