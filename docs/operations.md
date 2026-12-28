@@ -63,6 +63,8 @@ inputs を bump した lock が、allowlist に無いローカル source build �
 | fetch | fixed-output (`outputHash`)。hash 固定の download | 件数だけ報告                                                                               |
 | build | `src` または `srcs` を持つ                        | `scripts/substitutable-gate-allow.txt` の regex に合えば理由つきで許可、残りを列挙して失敗 |
 
+失敗時は、違反した derivation の下に、それを直接の入力に持つ「will be built」内の derivation を `<-` で表示する。参照元も違反なら一覧にその項目があるので、引き込んだ package まで順にたどれる。
+
 「will be built = 0 件」は assert しない。nix-darwin / home-manager の生成物 (`darwin-system-*`, `home-manager-generation`, `etc`, `launchd`, `hm_*` など 190 件前後) は repo の内容と inputs の hash を埋め込むため bump のたびに必ずローカルで作り直され、cache には存在し得ない。これらは bash が store path を並べるだけの derivation で、source build ではない。
 
 本機の `/nix/store` に既にある path は dry-run に出ないため、評価は空の chroot store (`~/.cache/substitutable-gate/store`、`SUBSTITUTABLE_GATE_STORE` で変更) で行い、CI runner と同じ判定にする。初回は flake inputs の source (約 700MB) をそこへ copy するので 1 分前後かかる。

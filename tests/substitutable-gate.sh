@@ -70,11 +70,52 @@ out=$(bash "$script" .#a .#b 2>&1) && fail "source build があるのに 0 終�
 grep -q 'FAIL: 1 derivation(s) would be built from source' <<<"$out" || fail "違反件数を報告しない: $out"
 grep -q 'cccccccccccccccccccccccccccccccc-duckdb-1.5.5.drv' <<<"$out" || fail "source build を列挙しない"
 grep -q 'dddddddddddddddddddddddddddddddd-crate-zbus' <<<"$out" && fail "fixed-output fetch を違反に数えた"
-grep -q 'darwin-system-26.11.drv\|home-manager-generation.drv' <<<"$out" && fail "config glue を違反に数えた"
+grep -q '^  /nix/store/.*\(darwin-system-26.11.drv\|home-manager-generation.drv\)' <<<"$out" && fail "config glue を違反に数えた"
 grep -q 'glue=2 fetch=1 build=1' <<<"$out" || fail "分類の件数を報告しない: $out"
 grep -q 'eeeeeeee\|ffffffff' <<<"$out" && fail "fetch される path を build 対象に数えた"
 grep -q 'build --dry-run --option substituters https://cache.nixos.org .#a .#b' "$GATE_TEST_LOG" || fail "cache.nixos.org だけを substituter に指定していない"
 grep -q 'derivation show /nix/store/aaaaaaaa.*/nix/store/dddddddd' "$GATE_TEST_LOG" || fail "will be built の全 drv を derivation show に渡していない"
+
+# 入力 derivation が JSON に無ければ従来の一覧だけを出す
+grep -q -- '<-' <<<"$out" && fail "無い参照元を表示した: $out"
+
+# 違反 drv ごとに直接の参照元を出し、参照元も違反なら続けてたどれる。入力の形式は Nix の版で異なる
+cp "$GATE_TEST_DRY_RUN" "$tmp/dry-run.orig"
+cp "$GATE_TEST_DRV_JSON" "$tmp/drv.orig"
+krunkit=/nix/store/gggggggggggggggggggggggggggggggg-krunkit-1.3.2.drv
+libkrun=/nix/store/hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh-libkrun-efi-1.18.0.drv
+podman=/nix/store/iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii-podman-wrapper.drv
+printf '%s\n' 'these 3 derivations will be built:' "  $krunkit" "  $libkrun" "  $podman" >"$GATE_TEST_DRY_RUN"
+expected="FAIL: 2 derivation(s) would be built from source (not in https://cache.nixos.org):
+  $krunkit
+    <- $podman
+  $libkrun
+    <- $krunkit"
+for format in inputs inputDrvs; do
+  jq -n --arg format "$format" --arg krunkit "$krunkit" --arg libkrun "$libkrun" --arg podman "$podman" '
+    def base: sub(".*/"; "");
+    def inputs_of($drvs):
+      if $format == "inputs" then {inputs: {drvs: ($drvs | map({(base): {dynamicOutputs: {}, outputs: ["out"]}}) | add // {}), srcs: []}}
+      else {inputDrvs: ($drvs | map({(.): {dynamicOutputs: {}, outputs: ["out"]}}) | add // {})} end;
+    def drv($env; $drvs): {env: $env, outputs: {out: {path: "/nix/store/x"}}} + inputs_of($drvs);
+    {derivations: {
+      ($krunkit | base): drv({src: "/nix/store/s"}; [$libkrun]),
+      ($libkrun | base): drv({src: "/nix/store/s"}; ["/nix/store/jjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj-cached.drv"]),
+      ($podman | base): drv({}; [$krunkit])
+    }}' >"$GATE_TEST_DRV_JSON"
+  out=$(bash "$script" .#a 2>&1) && fail "$format: source build があるのに 0 終了した"
+  [ "$(sed -n '/^FAIL/,$p' <<<"$out")" = "$expected" ] || fail "$format: 参照元の表示が違う: $out"
+done
+
+# 入力の形式が未知でも一覧と終了コードは変わらない
+jq '.derivations[] |= (del(.inputDrvs) | .inputs = "unknown")' "$GATE_TEST_DRV_JSON" >"$tmp/unknown.json"
+status=0
+out=$(GATE_TEST_DRV_JSON="$tmp/unknown.json" bash "$script" .#a 2>&1) || status=$?
+[ "$status" = 1 ] || fail "未知の入力形式で終了コードが変わった: $status"
+grep -qxF "  $libkrun" <<<"$out" || fail "未知の入力形式で違反を列挙しない: $out"
+grep -q -- '<-' <<<"$out" && fail "未知の入力形式で参照元を表示した: $out"
+mv "$tmp/dry-run.orig" "$GATE_TEST_DRY_RUN"
+mv "$tmp/drv.orig" "$GATE_TEST_DRV_JSON"
 
 # allowlist の regex に合う source build は理由つきで許可する
 printf '# comment\n^duckdb-[0-9.]+\\.drv$   # known\n' >"$SUBSTITUTABLE_GATE_ALLOWLIST"

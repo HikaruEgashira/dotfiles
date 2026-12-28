@@ -40,14 +40,14 @@ fi
 
 # fixed-output は hash 固定の download、src / srcs を持つものは build。どちらも無ければ config glue
 # shellcheck disable=SC2046
-nix derivation show $(cat "$tmp/to-build.txt") |
-  jq -r '
-    .derivations | to_entries[]
-    | (if (.value.outputs | any(has("hash"))) or (.value.env | has("outputHash")) then "fetch"
-       elif (.value.env | has("src") or has("srcs")) then "build"
-       else "glue" end) as $kind
-    | "\($kind)\t/nix/store/\(.key)"
-  ' >"$tmp/classified.txt"
+nix derivation show $(cat "$tmp/to-build.txt") >"$tmp/drvs.json"
+jq -r '
+  .derivations | to_entries[]
+  | (if (.value.outputs | any(has("hash"))) or (.value.env | has("outputHash")) then "fetch"
+     elif (.value.env | has("src") or has("srcs")) then "build"
+     else "glue" end) as $kind
+  | "\($kind)\t/nix/store/\(.key)"
+' "$tmp/drvs.json" >"$tmp/classified.txt"
 
 count() { grep -c "^$1	" "$tmp/classified.txt" || true; }
 echo "substitutable-gate: glue=$(count glue) fetch=$(count fetch) build=$(count build)"
@@ -71,7 +71,17 @@ fi
 
 if [ -s "$tmp/violations.txt" ]; then
   echo "FAIL: $(wc -l <"$tmp/violations.txt" | tr -d ' ') derivation(s) would be built from source (not in $SUBSTITUTER):" >&2
-  sed 's/^/  /' "$tmp/violations.txt" >&2
+  # 入力は Nix の版により .inputs.drvs (basename) か .inputDrvs (store path)。参照元は診断情報なので、読めなくても一覧は出す
+  jq -r '
+    .derivations | to_entries[]
+    | .key as $referrer
+    | (.value | .inputs.drvs? // .inputDrvs? // {} | keys?)[]
+    | "/nix/store/\(sub(".*/"; ""))\t/nix/store/\($referrer)"
+  ' "$tmp/drvs.json" >"$tmp/referrers.txt" || echo "WARN: could not read input derivations" >&2
+  while IFS= read -r drv; do
+    echo "  $drv"
+    awk -F '\t' -v drv="$drv" '$1 == drv { print "    <- " $2 }' "$tmp/referrers.txt"
+  done <"$tmp/violations.txt" >&2
   exit 1
 fi
 
