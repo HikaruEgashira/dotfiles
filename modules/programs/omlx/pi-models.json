@@ -1,0 +1,26 @@
+{
+  "providers": {
+    "omlx": {
+      "baseUrl": "http://127.0.0.1:18372/v1",
+      "api": "openai-completions",
+      "apiKey": "loopback-no-auth",
+      "authHeader": true,
+      "models": [
+        {
+          "id": "DeepSeek-V4.1-Flash-1214-oQ2e-E320",
+          "name": "DeepSeek V4.1 Flash 1214 oQ2e E320",
+          "reasoning": true,
+          "input": ["text"],
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          },
+          "contextWindow": 131072,
+          "maxTokens": 16384
+        }
+      ]
+    }
+  }
+}
