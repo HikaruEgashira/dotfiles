@@ -4,6 +4,11 @@
       "detector": "Zoom",
       "raw": "codex-sparkle-progress",
       "reason": "Public Codex Sparkle macOS launchd label; known non-secret identifier."
+    },
+    {
+      "detector": "JSONConfigSecret",
+      "raw": "loopback-no-auth",
+      "reason": "Placeholder pi requires for the unauthenticated loopback oMLX server; not a credential."
     }
   ]
 }
