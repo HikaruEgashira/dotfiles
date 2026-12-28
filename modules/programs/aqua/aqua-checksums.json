@@ -136,23 +136,23 @@
       "algorithm": "sha256"
     },
     {
-      "id": "http/registry.npmjs.org/@openai/codex/-/codex-0.179.0-darwin-arm64.tgz",
-      "checksum": "0877C27C872A62C2EDDF45F7D55653FEA678608C65BF58393450A11D54EAF93F",
+      "id": "http/registry.npmjs.org/@openai/codex/-/codex-0.180.0-darwin-arm64.tgz",
+      "checksum": "D1ACEDA1320D5EF95BE559D97745E5D3C9034989377F0840EFA3BD6B3C5C0E94",
       "algorithm": "sha256"
     },
     {
-      "id": "http/registry.npmjs.org/@openai/codex/-/codex-0.179.0-linux-x64.tgz",
-      "checksum": "D30846A4EC4CF6176887936B204AF7CF2125C06869958194856A4CC5D08E4810",
+      "id": "http/registry.npmjs.org/@openai/codex/-/codex-0.180.0-linux-x64.tgz",
+      "checksum": "237CE4730665925C4D49D870DAF3A26605A24FDC60987ABC939C47085AB44571",
       "algorithm": "sha256"
     },
     {
-      "id": "http/registry.npmjs.org/@opencode/cli-darwin-arm64/-/cli-darwin-arm64-2.6.6.tgz",
-      "checksum": "08A7C7AF136EF19A66BAE71E0353FA8DD07170D9C2A3692D0508F74A62040A24",
+      "id": "http/registry.npmjs.org/@opencode/cli-darwin-arm64/-/cli-darwin-arm64-2.6.7.tgz",
+      "checksum": "BF2B1383856FDC248DA80B46602680DB66FD9F6DC65DC72B74F397792B5DADDD",
       "algorithm": "sha256"
     },
     {
-      "id": "http/registry.npmjs.org/@opencode/cli-linux-x64/-/cli-linux-x64-2.6.6.tgz",
-      "checksum": "9523A559CEAEDF0479E3C41E4AB9C1E35D4AD979B63D9389266E9A1B064638A5",
+      "id": "http/registry.npmjs.org/@opencode/cli-linux-x64/-/cli-linux-x64-2.6.7.tgz",
+      "checksum": "FDDE270813C51927D3B1344F91465C253B92141C476639B72048BE7A4448A1AB",
       "algorithm": "sha256"
     }
   ]
