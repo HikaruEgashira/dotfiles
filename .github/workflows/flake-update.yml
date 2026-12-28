@@ -53,6 +53,11 @@ jobs:
             *[!A-Za-z0-9_-]*) echo "invalid input name: $LOCK_INPUT" >&2; exit 1 ;;
           esac
           nix flake update "$LOCK_INPUT"
+      - name: Show the bumped input revs
+        # 表示の失敗で gate と PR 作成を止めない
+        continue-on-error: true
+        timeout-minutes: 5
+        run: bash scripts/flake-lock-diff.sh
       - name: Substitutable gate
         # runner は x86_64-linux だが dry-run は eval + cache 問い合わせだけなので darwin 閉包も判定できる
         timeout-minutes: 10
