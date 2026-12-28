@@ -77,6 +77,8 @@ allowlist は「cache に無いと分かっていて持っているもの」の�
 
 `workflow_dispatch` の `dry_run=true` は bump と gate だけ走らせ push しない。gate 自体の動作確認に使う。
 
+`flake-update.yml` の gate が失敗したときは、直前の step がログと job summary に出す input ごとの旧 rev と新 rev で、bump 後の rev を確認できる。
+
 gate を通った bump は、`flake-update` branch の PR になる。bot の PR の CI は承認されるまで動かない。Actions の画面で承認すると、CI が緑になった後に自動で merge される。main への直接 push は、署名と必須 check の ruleset に拒否される。
 
 ### 1.4 ms-a2 の gypxy hub を上げる (module: `modules/programs/gypxy.nix`)
