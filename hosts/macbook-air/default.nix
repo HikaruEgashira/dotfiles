@@ -14,4 +14,6 @@ _:
     ../../modules/darwin/fleet-retire.nix
   ];
   dotfiles.secretive = true;
+  # シンクライアントなので開発ツールを置かない
+  dotfiles.xcode = false;
 }
