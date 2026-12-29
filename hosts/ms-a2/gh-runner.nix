@@ -1,12 +1,7 @@
 # HikaruEgashira・plenoai・gh-intel の self-hosted runner ホスト。仕組みは nix-ephemeral-runner の NixOS module にあり、
 # ここではこのホストの容量と接続先だけを宣言する。broker と queue は gh-intel/gh-intel packages/github-runners (local-broker.tf)。
 # ホストは GitHub のトークンを持たない。TPM 鍵 + IAM Roles Anywhere で broker だけを呼ぶ。
-{
-  inputs,
-  lib,
-  pkgs,
-  ...
-}:
+{ inputs, lib, ... }:
 {
   imports = [ inputs.nix-ephemeral-runner.nixosModules.default ];
 
@@ -66,7 +61,7 @@
       "HikaruEgashira/hikaevi-personal"
     ];
 
-    job.extraPackages = [ pkgs.pi-coding-agent ];
+    base.extraSetup = "npm install -g --ignore-scripts @earendil-works/pi-coding-agent@1.2.0";
 
     # 秘密ではない。gh-intel/gh-intel packages/github-runners の terraform output local_broker
     broker = {
