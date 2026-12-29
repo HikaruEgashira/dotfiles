@@ -76,11 +76,6 @@ let
     # hikaevi の scripts/local-token.ts が置く App の installation token (threat-model F8)
     "${home}/.cache/hikaevi"
   ];
-  # ghtkn の passphrase の DPAPI 保管値と解除 helper (WSL だけ)
-  dpapiSecrets = lib.optionals config.dotfiles.ghtkn.dpapi.enable [
-    config.dotfiles.ghtkn.dpapi.dir
-  ];
-
   # 署名専用 agent だけを SSH_AUTH_SOCK として見せ、認証鍵の agent には繋がせない
   sshAuthSock = config.home.sessionVariables.SSH_SIGN_AUTH_SOCK;
 
@@ -204,8 +199,8 @@ let
       };
       filesystem = {
         allowWrite = writable;
-        denyRead = secrets ++ dpapiSecrets;
-        denyWrite = secrets ++ dpapiSecrets ++ persistence;
+        denyRead = secrets;
+        denyWrite = secrets ++ persistence;
       };
       allowAppleEvents = true;
     };
@@ -219,7 +214,6 @@ let
   // lib.genAttrs writable (_: "write")
   // lib.genAttrs codexReadOnly (_: "read")
   // lib.genAttrs secrets (_: "deny")
-  // lib.genAttrs dpapiSecrets (_: "deny")
   // lib.genAttrs codexPersistence (_: "deny");
   filesystemToml = "{${
     lib.concatMapStringsSep "," (p: ''"${p}"="${codexFilesystem.${p}}"'') (
@@ -304,7 +298,7 @@ in
 
   config = {
     dotfiles.aiSandbox = {
-      secrets = secrets ++ dpapiSecrets;
+      inherit secrets;
       inherit persistence;
     };
 

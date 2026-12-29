@@ -1,4 +1,4 @@
-# WSL と bare-metal NixOS で共有する Linux 用 home 差分
+# NixOS の host で使う Linux 用 home 差分
 { lib, pkgs, ... }:
 {
   home = {

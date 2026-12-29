@@ -91,17 +91,16 @@ GUI アプリが登録する background item は次のとおり（app 側が管�
 
 Store の plist は `/nix` が未マウントでも読める通常ファイルとして配置する。Determinate の daemon / store / installer hook は使用しない。cloudflared daemon / Tunnelblick は下記「撤去済み」を参照。端末の VPN は Tailscale だけを使う。Mac Studio に手で入れた Cloudflare WARP (`com.cloudflare.1dot1dot1dot1.macos.warp.daemon` + `com.cloudflare.warp.updater`) は dotfiles で管理せず、自動接続しない (`mdm.xml` の `auto_connect = 0`) 切断状態で残す。
 
-## linux (NixOS-WSL) の systemd user service
+## linux の systemd user service
 
-linux host では launchd の代わりに Home Manager が systemd user service を生成する。鍵の投入は別 job を持たず `ExecStartPost` で行うので、`*-add` に相当する unit は無い。操作手順は `operations.md` §6.1。
+linux host では launchd の代わりに Home Manager が systemd user service を生成する。鍵の投入は別 job を持たず `ExecStartPost` で行うので、`*-add` に相当する unit は無い。
 
-| Unit             | 管理                                        | 起動                    | 備考                                                      |
-| ---------------- | ------------------------------------------- | ----------------------- | --------------------------------------------------------- |
-| `ssh-agent`      | home-manager (`modules/programs/ssh.nix`)   | 常駐                    | `dev.egahika.ssh-agent` + `ssh-add` 相当                  |
-| `ssh-sign-agent` | home-manager (`modules/programs/ssh.nix`)   | 常駐                    | `dev.egahika.ssh-sign-agent` + `ssh-sign-add` 相当        |
-| `ghtkn-agent`    | home-manager (`modules/programs/ghtkn.nix`) | 常駐                    | `ghauth` が `systemctl --user start` と unlock を吸収     |
-| `ghtkn-unlock`   | home-manager (`modules/programs/ghtkn.nix`) | agent の起動ごとに 1 回 | WSL だけ。DPAPI の保管値で `ghtkn-agent` を解除する       |
-| `gypxy`          | home-manager (`modules/programs/gypxy.nix`) | 常駐                    | 既定で有効。端末の loopback で GitHub 向け git 通信を中継 |
+| Unit             | 管理                                        | 起動 | 備考                                                      |
+| ---------------- | ------------------------------------------- | ---- | --------------------------------------------------------- |
+| `ssh-agent`      | home-manager (`modules/programs/ssh.nix`)   | 常駐 | `dev.egahika.ssh-agent` + `ssh-add` 相当                  |
+| `ssh-sign-agent` | home-manager (`modules/programs/ssh.nix`)   | 常駐 | `dev.egahika.ssh-sign-agent` + `ssh-sign-add` 相当        |
+| `ghtkn-agent`    | home-manager (`modules/programs/ghtkn.nix`) | 常駐 | `ghauth` が `systemctl --user start` と unlock を吸収     |
+| `gypxy`          | home-manager (`modules/programs/gypxy.nix`) | 常駐 | 既定で有効。端末の loopback で GitHub 向け git 通信を中継 |
 
 ## 撤去済み
 
@@ -113,11 +112,7 @@ linux host では launchd の代わりに Home Manager が systemd user service 
 | `com.cloudflare.cloudflared` daemon                                         | token ファイル欠落で起動失敗。CLI は nix (`pkgs.cloudflared`) で足りる |
 | `net.tunnelblick.tunnelblick.tunnelblickd`、`net.tunnelblick.launcher`、app | VPN プロファイルが空。`openvpn` は nix 管理                            |
 
-Fleet は所有者の決定 (2026-12-26) で撤去した。`org.nixos.fleet-enroll` は宣言から外したので、次の `nix run .#switch` で消える。`com.fleetdm.orbit` と `/opt/orbit` は `modules/darwin/fleet-retire.nix` が同じ switch の中で消す。全 Mac で消えたことを確認したら、この module も消す。
-
-```bash
-ls /Library/LaunchDaemons/com.fleetdm.orbit.plist /Library/LaunchDaemons/org.nixos.fleet-enroll.plist /opt/orbit   # すべて No such file
-```
+Fleet は所有者の決定 (2026-12-26) で撤去した。2026-12-29 に全 Mac から消えたことを確認し、撤去用の module も消した。
 
 ## 検知
 
