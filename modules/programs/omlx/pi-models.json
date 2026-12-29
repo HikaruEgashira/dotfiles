@@ -7,8 +7,8 @@
       "authHeader": true,
       "models": [
         {
-          "id": "DeepSeek-V4.1-Flash-1214-oQ2e-E320",
-          "name": "DeepSeek V4.1 Flash 1214 oQ2e E320",
+          "id": "ds4f",
+          "name": "DeepSeek V4.1 Flash 1214 (ds4f)",
           "reasoning": true,
           "input": ["text"],
           "cost": {

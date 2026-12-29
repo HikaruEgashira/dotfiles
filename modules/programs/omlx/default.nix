@@ -2,8 +2,9 @@
 let
   limits = {
     cache = {
-      ssd_cache_max_size = "32GB";
-      hot_cache_max_size = "32GB";
+      ssd_cache_max_size = "16GB";
+      # 重みと d3-mini で GPU 上限 224 GiB のうち約 208 GiB を使う
+      hot_cache_max_size = "8GB";
     };
     idle_timeout.idle_timeout_seconds = 1800;
   };
