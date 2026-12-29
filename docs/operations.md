@@ -424,6 +424,8 @@ bash scripts/org-baseline-check.sh --expected-sha "$(git rev-parse origin/main)"
 
 ### 3.7 ARTEX をローカル専用で常駐させる (module: `modules/programs/artex.nix`)
 
+2026-12-29 から停止中。module の `enable` を false にしてあり、`~/.local/share/artex` のデータは残している。以下は再開したときの手順。
+
 ARTEX は loopback (`127.0.0.1:8787` / `:8788`) でしか待ち受けない。待受は loopback のまま。tailnet からのアクセスは `tailscale serve --bg --https=8787 http://127.0.0.1:8787` で中継する (`https://mac-studio.tailc30b81.ts.net:8787`、tailnet only)。serve 設定は tailscaled state に永続化する。ALF blockall は維持する。MacBook Air と Mac Studio は Tailscale SSH を受けるため GUI 版ではなく nix-darwin の OSS tailscaled を使う (`modules/darwin/tailscale-ssh.nix`)。GUI 版が残る host では OSS tailscaled を userspace で並走させて login URL を activation が出力し、承認されて Running になってから `dev.egahika.tailscale-gui-retire` が GUI 版を外し tailscaled を utun に切り替える。SSH は tailscaled の netstack が終端するので ALF の影響を受けず、認可は tailnet ACL の ssh rule で行う。binary・data・secrets (`local.env`) は `~/.local/share/artex` に置く stateful なファイルで、宣言管理するのは launchd の起動条件だけ。binary を差し替えたら `launchctl kickstart -k gui/$(id -u)/dev.egahika.artex` で再起動する。
 
 Tailscale SSH の session は tailscaled の子として動くので、macOS のプライバシー確認 (TCC) は tailscaled を責任プロセスとして扱う。launchd job は `/bin/sh` から Mach-O 本体 (`lib/tailscaled-tcc.nix`) を直接 exec し、確認画面に `tailscaled` と表示させる。nix の bash (起動 script や makeWrapper) を挟むと、表示も許可も「bash」に付き、同じ bash を責任プロセスとする全処理に権限が及ぶ。SSH 越しの操作で他 app のデータ (`~/Library/Containers/<他 app>` など) を読むと確認が出る。要求元が分かりにくい許可ダイアログが出て、許可が誤った binary に記録されることがある (2026-12-20、#503 の tccd 記録)。誤許可は `tccutil reset SystemPolicyAppData` で撤回した。この service の他の許可も消えるので、必要な app は次回の確認で許可し直す。

@@ -46,8 +46,9 @@ let
   '';
 in
 {
+  # 2026-12-29 に所有者の指示で止めた。data は stateDir に残る。再開は 2 つの enable を true に戻して switch する
   launchd.agents.artex-postgres = {
-    enable = true;
+    enable = false;
     config = {
       Label = "dev.egahika.artex-postgres";
       ProgramArguments = [ "${runPostgres}" ];
@@ -60,7 +61,7 @@ in
   };
 
   launchd.agents.artex = {
-    enable = true;
+    enable = false;
     config = {
       Label = "dev.egahika.artex";
       ProgramArguments = [ "${run}" ];
