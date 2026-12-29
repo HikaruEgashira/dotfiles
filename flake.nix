@@ -24,10 +24,6 @@
       url = "github:nix-community/disko";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    nixos-wsl = {
-      url = "github:nix-community/NixOS-WSL";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
     # commit で固定し、週次の lock 更新ではなく版を上げる PR で本番の runner を入れ替える
     nix-ephemeral-runner = {
       url = "github:HikaruEgashira/nix-ephemeral-runner/5d2f8c5289494a9c441c38924ba8c4c1023a77a2";
@@ -46,7 +42,6 @@
       nix-darwin,
       home-manager,
       disko,
-      nixos-wsl,
       treefmt-nix,
       ...
     }:
@@ -137,21 +132,6 @@
                 };
               };
             };
-          }
-        ];
-      };
-
-      wsl = nixpkgs.lib.nixosSystem {
-        modules = [
-          nixos-wsl.nixosModules.default
-          ./hosts/wsl/default.nix
-          {
-            nixpkgs = {
-              hostPlatform = "x86_64-linux";
-              inherit overlays;
-              config.allowUnfree = true;
-            };
-            system.configurationRevision = self.rev or self.dirtyRev or null;
           }
         ];
       };
@@ -754,7 +734,6 @@
       darwinConfigurations.hikae = mkDarwin "aarch64-darwin";
       nixosConfigurations = {
         ms-a2 = msA2;
-        inherit wsl;
       };
       packages.x86_64-linux.ms-a2-installer-iso = msA2Installer.config.system.build.isoImage;
       darwinConfigurations.mac-studio = mkDarwinHost "aarch64-darwin" ./hosts/mac-studio/default.nix;
@@ -767,6 +746,7 @@
                 ghtkn.readonly = true;
                 aws.enable = false;
                 cloudflare.enable = false;
+                thinClient = true;
                 browserAuth.approver.enable = true;
               };
             }
@@ -785,9 +765,6 @@
           ];
         };
         "hikae@mac-studio" = mkStudioHome;
-        "hikae@wsl" = (mkHome "x86_64-linux" "wsl").extendModules {
-          modules = [ ./hosts/wsl/home.nix ];
-        };
       };
 
       formatter = nixpkgs.lib.genAttrs [ "aarch64-darwin" "aarch64-linux" "x86_64-linux" ] (
@@ -846,6 +823,23 @@
             assert !(builtins.elem "ssh/air-studio-sudo.pub" managedEtc);
             assert !(nixpkgs.lib.hasInfix "pam_rssh" (sudoLocal air));
             msA2.pkgs.writeText "mac-studio-sudo-agent" "ok";
+          thin-client-no-toolchain =
+            let
+              names = c: map nixpkgs.lib.getName c.home.packages;
+              air = names self.homeConfigurations.hikae.config;
+              studio = names self.homeConfigurations."hikae@mac-studio".config;
+              tools = [
+                "rustc"
+                "cargo"
+                "go"
+                "nodejs"
+                "podman"
+                "terraform"
+                "cocoapods"
+              ];
+            in
+            assert builtins.all (t: !(builtins.elem t air) && builtins.elem t studio) tools;
+            msA2.pkgs.writeText "thin-client-no-toolchain" "ok";
           thin-client-no-aws =
             let
               air = self.homeConfigurations.hikae.config;
@@ -897,51 +891,6 @@
             assert !(studio.launchd.agents ? browser-auth-approver);
             assert studio.dotfiles.browserAuth.bridge.enable && !air.dotfiles.browserAuth.bridge.enable;
             msA2.pkgs.writeText "browser-auth-tiers" "ok";
-          # DPAPI の保管値と解除 helper は WSL だけに置き、sandbox から読ませない
-          ghtkn-dpapi-wsl-only =
-            let
-              wslHome = self.homeConfigurations."hikae@wsl".config;
-              studio = self.homeConfigurations."hikae@mac-studio".config;
-              dir = wslHome.dotfiles.ghtkn.dpapi.dir;
-              sandboxOf = c: (builtins.fromJSON c.home.file.".config/claude/sandbox.json".text).sandbox;
-              fs = (sandboxOf wslHome).filesystem;
-              hasInfix = nixpkgs.lib.hasInfix;
-            in
-            assert wslHome.home.file ? "${dir}/ghtkn-unlock";
-            assert builtins.elem dir fs.denyRead && builtins.elem dir fs.denyWrite;
-            assert !studio.dotfiles.ghtkn.dpapi.enable;
-            assert !(builtins.any (hasInfix "ghtkn-dpapi") (builtins.attrNames studio.home.file));
-            assert !(builtins.any (hasInfix "ghtkn-dpapi") (sandboxOf studio).filesystem.denyRead);
-            msA2.pkgs.writeText "ghtkn-dpapi-wsl-only" "ok";
-          # agent の後に 1 回だけ解除し、失敗や待機が agent の起動と login を妨げない
-          ghtkn-unlock-unit =
-            let
-              wslHome = self.homeConfigurations."hikae@wsl".config;
-              inherit (wslHome.systemd.user) services;
-              agent = services.ghtkn-agent;
-              unlock = services.ghtkn-unlock;
-              agentUnit = "ghtkn-agent.service";
-              unlockUnit = "ghtkn-unlock.service";
-              msA2Services = msA2.config.home-manager.users.hikae.systemd.user.services;
-            in
-            assert unlock.Unit.After == [ agentUnit ];
-            assert unlock.Install.WantedBy == [ agentUnit ];
-            assert unlock.Service.Type == "oneshot";
-            assert unlock.Service ? ExecStartPre && unlock.Service ? TimeoutStartSec;
-            assert !(unlock.Service ? Restart) && !(unlock.Service ? RemainAfterExit);
-            assert
-              nixpkgs.lib.toList unlock.Service.ExecStart == [
-                "${wslHome.dotfiles.ghtkn.dpapi.dir}/ghtkn-unlock unlock"
-              ];
-            assert agent.Install.WantedBy == [ "default.target" ];
-            assert
-              !(builtins.any (k: builtins.elem unlockUnit (nixpkgs.lib.toList (agent.Unit.${k} or [ ]))) [
-                "Requires"
-                "BindsTo"
-                "After"
-              ]);
-            assert !(msA2Services ? ghtkn-unlock);
-            msA2.pkgs.writeText "ghtkn-unlock-unit" "ok";
           # fetch.prune は `git fetch origin main:refs/remotes/origin/main` で origin/main を消す (tests/git-fetch-prune.sh)
           git-no-fetch-prune =
             let
@@ -963,9 +912,6 @@
           "xdg-entries-guards" = xdgGuardCheckFor "x86_64-linux";
           ms-a2-eval = builtins.seq msA2.config.system.build.toplevel.drvPath (
             (pkgsFor "x86_64-linux").runCommand "ms-a2-eval" { } "touch $out"
-          );
-          wsl-eval = builtins.seq wsl.config.system.build.toplevel.drvPath (
-            (pkgsFor "x86_64-linux").runCommand "wsl-eval" { } "touch $out"
           );
         };
         # ローカルの `nix flake check` でも guard を走らせる (CI は x86_64-linux 側を回す)

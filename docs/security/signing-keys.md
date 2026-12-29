@@ -25,7 +25,7 @@ git commit の署名鍵は [operations.md](../operations.md) の「署名鍵の�
 
 ## Linux 端末 (TPM)
 
-TPM を使える端末では TPM に紐づく方式を優先する。ms-a2 の runner のホスト証明書と Git 署名は別の用途である。現在の `modules/programs/ssh.nix` は ms-a2 と WSL の Git 署名用に `~/.ssh/id_ed25519_sign` を systemd の `ssh-sign-agent` に読み込む。TPM 鍵を自動で選ぶ設定はない。
+TPM を使える端末では TPM に紐づく方式を優先する。ms-a2 の runner のホスト証明書と Git 署名は別の用途である。現在の `modules/programs/ssh.nix` は ms-a2 の Git 署名用に `~/.ssh/id_ed25519_sign` を systemd の `ssh-sign-agent` に読み込む。TPM 鍵を自動で選ぶ設定はない。
 
 ### 選定理由
 
@@ -36,4 +36,4 @@ TPM を使える端末では TPM に紐づく方式を優先する。ms-a2 の r
 
 ### 例外
 
-TPM を持たない端末 (仮想環境、WSL など) では、[operations.md](../operations.md) の「署名鍵の再生成」の手順で端末の中に鍵を作る。端末ごとの信頼区分は `docs/security/threat-model.md` にある。
+TPM を持たない端末 (仮想環境など) では、[operations.md](../operations.md) の「署名鍵の再生成」の手順で端末の中に鍵を作る。端末ごとの信頼区分は `docs/security/threat-model.md` にある。
