@@ -16,11 +16,11 @@ hikae's development environment, declared so that any machine can be rebuilt fro
 
 ## Machines
 
-| Machine     | Role                                                                                |
-| ----------- | ----------------------------------------------------------------------------------- |
-| macbook-air | Thin client; the entry point a human operates                                       |
-| mac-studio  | Development machine that holds credentials                                          |
-| ms-a2       | Credential-free machine for CI and experiments; runs the autonomous agent `hikaevi` |
+| Machine     | Role                                                                                 |
+| ----------- | ------------------------------------------------------------------------------------ |
+| macbook-air | Thin client; the entry point a human operates. No toolchains (`dotfiles.thinClient`) |
+| mac-studio  | Development machine that holds credentials                                           |
+| ms-a2       | Credential-free machine for CI and experiments; runs the autonomous agent `hikaevi`  |
 
 ## Where to go next
 

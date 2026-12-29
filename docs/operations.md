@@ -26,7 +26,7 @@
 
 Codex・OpenCode は Aqua の local registry (`modules/programs/aqua/registry.yaml`) で版を pin する。上流の install script は使わない。install script は検証されていない shell を実行し、取得した binary も同じ配布元の checksum としか照合しないためである。Claude Code だけは例外で、自己更新の追従速度を優先して Aqua から外し、初回導入に限って install script を使う (後述)。
 
-pin する platform は `aqua.yaml` の `checksum.supported_envs` (darwin、linux/amd64 = NixOS-WSL、linux/arm64) と、`registry.yaml` の各 package の `supported_envs` の共通部分である。linux/arm64 を pin するのは gypxy だけで、他の package は `supported_envs` で darwin と linux/amd64 までに絞る。`scripts/aqua-provenance.sh` の `platforms` は、Codex・OpenCode の `supported_envs` と同じ組を検証する。この 2 つに platform を足すときは `platforms` と `registry.yaml` を揃える。`aqua update-checksum --prune` は共通部分に無い platform の checksum を消す。
+pin する platform は `aqua.yaml` の `checksum.supported_envs` (darwin、linux/amd64 = ms-a2、linux/arm64) と、`registry.yaml` の各 package の `supported_envs` の共通部分である。linux/arm64 を pin するのは gypxy だけで、他の package は `supported_envs` で darwin と linux/amd64 までに絞る。`scripts/aqua-provenance.sh` の `platforms` は、Codex・OpenCode の `supported_envs` と同じ組を検証する。この 2 つに platform を足すときは `platforms` と `registry.yaml` を揃える。`aqua update-checksum --prune` は共通部分に無い platform の checksum を消す。
 
 | CLI      | 配布物                                           | 来歴の根拠                                                  |
 | -------- | ------------------------------------------------ | ----------------------------------------------------------- |
@@ -122,7 +122,7 @@ ssh ms-a2 'nixos-version --configuration-revision; systemctl --user status gypxy
 2. `flake.nix` に `darwinConfigurations.<HOST> = mkDarwinHost "aarch64-darwin" ./hosts/<HOST>/default.nix;` を追加する。`system.primaryUser` は host 側で指定し、ユーザー層は `homeConfigurations` に定義する。
 3. `flake.nix` の `switchAppFor` で新 host の `LocalHostName` に対応する `host` と `homeHost` を指定する。merge 後、§6 の手順で両方の層を適用する。
 
-WSL は `(mkHome "x86_64-linux" "wsl").extendModules` で `hosts/wsl/home.nix` を重ねる (§6.1)。ms-a2 は NixOS の `home-manager.users.hikae` に組み込む。新しい端末には `gitSigningHost` と同名の公開鍵を `modules/programs/git.nix` の `signingKeys` に足す (§3.4)。
+ms-a2 は NixOS の `home-manager.users.hikae` に組み込む。新しい端末には `gitSigningHost` と同名の公開鍵を `modules/programs/git.nix` の `signingKeys` に足す (§3.4)。
 
 ### 2.4 XDG entry を足す / 移設する
 
@@ -322,12 +322,11 @@ host の `SSH_AUTH_SOCK` は認証 agent を指す。git は `gpg.ssh.program` �
 
 `flake.nix` の `gitSigningHost` が `modules/programs/git.nix` の `signingKeys` から署名用の 1 件を選び、`user.signingKey` に `key::` を付けて設定する。全端末の公開鍵と過去の署名を検証する `legacySigningPubKey` から、重複を除いて `~/.config/git/allowed_signers` を生成する。端末別の値が同じでも秘密鍵の所在や登録状況までは分からない。
 
-| 端末        | Git 署名公開鍵            | 署名設定の反映 (更新後の main、`~/dotfiles` で実行)                                                                     | 来歴 / sudo の公開鍵                                         |
-| ----------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| MacBook Air | `signingKeys.macbook-air` | `nix run .#homeConfigurations.hikae.activationPackage`                                                                  | 来歴を署名・検証。sudo 鍵の agent を Studio に転送 (§3.1.1)  |
-| Mac Studio  | `signingKeys.mac-studio`  | `nix run '.#homeConfigurations."hikae@mac-studio".activationPackage'`                                                   | 来歴を検証。sudo は Studio の `/etc/ssh/air-studio-sudo.pub` |
-| ms-a2       | `signingKeys.ms-a2`       | [pull-cd](ms-a2-deploy.md) が Home Manager 込みの NixOS を適用。`nixos-version --configuration-revision` で確認         | Mac の来歴検証と sudo 鍵の転送は対象外                       |
-| WSL         | `signingKeys.wsl`         | `nix run '.#homeConfigurations."hikae@wsl".activationPackage'`。Windows の Git 設定も interop が有効なときに更新 (§6.1) | 同上                                                         |
+| 端末        | Git 署名公開鍵            | 署名設定の反映 (更新後の main、`~/dotfiles` で実行)                                                             | 来歴 / sudo の公開鍵                                         |
+| ----------- | ------------------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| MacBook Air | `signingKeys.macbook-air` | `nix run .#homeConfigurations.hikae.activationPackage`                                                          | 来歴を署名・検証。sudo 鍵の agent を Studio に転送 (§3.1.1)  |
+| Mac Studio  | `signingKeys.mac-studio`  | `nix run '.#homeConfigurations."hikae@mac-studio".activationPackage'`                                           | 来歴を検証。sudo は Studio の `/etc/ssh/air-studio-sudo.pub` |
+| ms-a2       | `signingKeys.ms-a2`       | [pull-cd](ms-a2-deploy.md) が Home Manager 込みの NixOS を適用。`nixos-version --configuration-revision` で確認 | Mac の来歴検証と sudo 鍵の転送は対象外                       |
 
 SSH 認証公開鍵は利用する接続先の `~/.ssh/authorized_keys` で管理する。Tailscale SSH の認可は tailnet ACL による。来歴の署名者は両 Mac が [`.github/provenance/allowed_signers`](#反映前の来歴検証) から読む。
 
@@ -367,7 +366,7 @@ SSH 認証公開鍵は利用する接続先の `~/.ssh/authorized_keys` で管�
 | 端末        | 署名                                                                                                                             | 認証                                                                                                                   |
 | ----------- | -------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | Air・Studio | `launchctl kickstart -k gui/$(id -u)/dev.egahika.ssh-sign-agent && launchctl kickstart -k gui/$(id -u)/dev.egahika.ssh-sign-add` | `launchctl kickstart -k gui/$(id -u)/dev.egahika.ssh-agent && launchctl kickstart -k gui/$(id -u)/dev.egahika.ssh-add` |
-| ms-a2・WSL  | `systemctl --user restart ssh-sign-agent`                                                                                        | `systemctl --user restart ssh-agent`                                                                                   |
+| ms-a2       | `systemctl --user restart ssh-sign-agent`                                                                                        | `systemctl --user restart ssh-agent`                                                                                   |
 
 #### 認証鍵の再生成
 
@@ -744,96 +743,6 @@ cd ~/dotfiles
 
 署名用の Air を新規に用意するときは、先に `modules/darwin/native-apps/install-system-apps.sh` の配布元・ハッシュ・署名を照合して Secretive を導入し、来歴鍵を登録する。[反映前の来歴検証](#反映前の来歴検証) に従い、本人が配布を承認した main を `nix --extra-experimental-features "nix-command flakes" run .#switch` で適用する。Home Manager が Aqua のリンクを作り、nix-darwin が native app を導入する。Git 署名と SSH 認証には §3.4 でこの Mac の鍵を用意する。
 
-### 6.1 NixOS-WSL (Windows PC)
-
-[NixOS-WSL](https://github.com/nix-community/NixOS-WSL) を導入し、初回は `nixos` でシステム層を適用する。`hosts/wsl/default.nix` が既定ユーザー `hikae`、linger、パスワード無し sudo、`nix-ld`、flakes と `trusted-users` を設定する。
-
-```bash
-nix-shell -p git --run 'git clone https://github.com/HikaruEgashira/dotfiles ~/dotfiles'
-nixos-version
-grep system.stateVersion ~/dotfiles/hosts/wsl/default.nix
-```
-
-初回の `system.stateVersion` は導入した tarball の NixOS release に合わせてから switch する。既存 host では release notes の移行手順を確認した後だけ上げる。
-
-```bash
-sudo sh -ec '
-  nixos-rebuild switch --flake "$1#wsl"
-  mv -T --update=none-fail "$1" /home/hikae/dotfiles
-  chown -R hikae /home/hikae/dotfiles
-' sh "$HOME/dotfiles"
-```
-
-Windows 側で `wsl.exe --terminate NixOS`、`wsl.exe -d NixOS` の順に実行する。`hikae` で入り直し、端末専用の鍵を作ってから Home Manager を適用する。Windows 側の git 設定もこの activation が生成する (`hosts/wsl/windows.nix`)。
-
-```bash
-test "$(id -un)" = hikae && test -d ~/dotfiles/.git || exit 1
-install -d -m 700 ~/.ssh
-ssh-keygen -t ed25519 -N "" -C "hikae@wsl-sign" -f ~/.ssh/id_ed25519_sign
-ssh-keygen -t ed25519 -N "" -C "hikae@wsl" -f ~/.ssh/id_ed25519
-cd ~/dotfiles && nix run '.#homeConfigurations."hikae@wsl".activationPackage'
-ghauth
-```
-
-§3.4 の「署名鍵の再生成」の手順 2 から進める。`signingKeys.wsl` を更新した main を反映し、WSL と Windows で `git config --get user.signingkey` の一致を確認する。`windowsGit: Windows interop unavailable` が出たときは、Windows から `wsl.exe -d NixOS` で入り直し、`cmd.exe` と `WSL_DISTRO_NAME` を利用できる状態で activation をやり直す。認証鍵は利用する接続先にだけ登録する。
-
-`nixos-wsl` input の lock entry は `nix flake update nixos-wsl` で作り、PR に含める。Nix が無い環境で input を足したときは、`flake-update` workflow を `lock_input=nixos-wsl` (結果を残す Issue があれば `issue_number`) で dispatch すると、bot が flake.lock を更新する PR を作る。CI は eval 前に `nix flake lock` を走らせるため、lock 前の PR でも formatter check の source が eval 中に変わらない。
-
-常駐は launchd の代わりに systemd user service で動く。
-
-```bash
-systemctl --user status ssh-agent ssh-sign-agent ghtkn-agent   # state 確認
-systemctl --user restart ghtkn-agent                           # 再起動 (ghtkn-unlock が解除し直す)
-journalctl --user -u ssh-sign-agent -n 20                      # ログ
-```
-
-#### WSL VM 起動後の ghtkn unlock
-
-ghtkn-agent は locked で起動する。`users.users.hikae.linger = true` で session 終了時の停止は防げるが、WSL VM 自体が idle で停止すると、次の boot で agent は locked に戻る。そこで `ghtkn-unlock.service` が、agent が起動して応答するのを待ってから `ghtkn-unlock unlock` を 1 回実行する。agent を再起動したときも同じように解除する。
-
-`ghtkn-unlock` (`modules/programs/ghtkn/dpapi-unlock.py`、WSL だけに置く) は、passphrase を Windows の DPAPI (CurrentUser) で暗号化して `~/.local/share/ghtkn-dpapi/passphrase.dpapi` に保管し、復号して agent に渡す。`.wslconfig` の `vmIdleTimeout` や keep-alive で VM を止めない手は、割り当てメモリ (40GB) を常時確保し続けるため採用しない。
-
-初回登録: `ghauth` で agent の passphrase を決めてから、同じ値を端末で登録する。passphrase を変えたときも登録し直す。
-
-```bash
-ghauth
-~/.local/share/ghtkn-dpapi/ghtkn-unlock register   # 端末で 2 回入力する
-ghtkn agent lock                                   # 登録値の確認。いったん lock して service で解除する
-systemctl --user restart ghtkn-unlock
-journalctl --user -u ghtkn-unlock -n 20            # `ghtkn agent is unlocked` が出れば成功
-```
-
-VM 再起動後の実機確認: 登録と適用を終えた後に 1 回行う。Windows 側で `wsl.exe --terminate NixOS`、`wsl.exe -d NixOS` の順に実行し、`ghauth` を実行せずに次を確かめる。
-
-```bash
-systemctl --user status ghtkn-agent                    # active (running)
-journalctl --user -u ghtkn-unlock -b -n 20             # `ghtkn agent is unlocked`
-ghtkn info | jq .agent.locked                          # false
-gh api user --jq .login                                # gh が通る
-git -C ~/dotfiles push --dry-run origin HEAD:refs/heads/ghtkn-unlock-check   # git push の認証が通る (branch は作らない)
-```
-
-解除しても、保存済みの token (8h) が期限切れなら `gh` と git push は device flow を求める。その場合は `ghauth` で取り直す。refresh token は有効化していないため、自動解除では省けない。確認は `ghauth` の直後、8 時間以内に行う。
-
-失敗したとき: agent は locked のまま動き続け、login も妨げない。理由を journal で確認し、`ghauth` で解除する。
-
-```bash
-systemctl --user status ghtkn-unlock                   # 失敗していれば failed
-journalctl --user -u ghtkn-unlock -b                   # 理由 (秘密は出ない)
-ghauth                                                 # unlock と必要なら device flow
-```
-
-保管値の削除: 以後の起動では自動で解除せず、`ghtkn-unlock.service` は `no stored passphrase` で失敗する。agent の passphrase と token は変わらないので、`ghauth` で解除する。
-
-```bash
-rm ~/.local/share/ghtkn-dpapi/passphrase.dpapi
-```
-
-- 保管値が無い、復号に失敗した、passphrase が違うときは、秘密を出さずに非 0 で終わる。その場合は従来どおり `ghauth` で解除する。
-- refresh token は有効化しない。保存済みの refresh token を破棄する確認が出たときは、答えずに失敗する。
-- ai-sandbox は `~/.local/share/ghtkn-dpapi` を dir ごと deny する。
-- DPAPI が守るのは、保管値のファイルだけが漏れた場合である。同じ Windows ユーザーで動き、保管値を読めるプロセスは復号できる。
-
 ## 7. 容量
 
 Mac ではログイン時と以降 10 分毎に `dev.egahika.resource-audit` が測定する。メモリ圧力は `kern.memorystatus_vm_pressure_level` の 1 が normal、2 が warning、4 が critical。取得失敗や未知の値は unknown になる。`memory_pressure -Q` の空き率は参考値として別に記録する。ディスク空き率は監査と回収の両方で `df -Pk "$HOME"` の Available ÷ 1024-blocks を使う。9.99% は回収対象、10% は目標達成。
@@ -935,7 +844,7 @@ gh extension の symlink が dangling になった時の復旧は 4.8。
 
 ### owner による来歴の生成
 
-CI には署名鍵を置かない。署名は macbook-air の Secretive (Secure Enclave) にある専用鍵で行う。mac-studio、ms-a2、WSL にこの秘密鍵は置かない。Git 署名鍵と sudo 鍵は使わない。
+CI には署名鍵を置かない。署名は macbook-air の Secretive (Secure Enclave) にある専用鍵で行う。mac-studio と ms-a2 にこの秘密鍵は置かない。Git 署名鍵と sudo 鍵は使わない。
 
 | 項目     | 内容                                                                                                                                                                                            |
 | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

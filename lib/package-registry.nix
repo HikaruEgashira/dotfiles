@@ -679,6 +679,43 @@ let
       reason = "pre-commit の secret scan";
     })
   ];
+
+  all = cross ++ ghtknOnly ++ darwinOnly ++ darwinArmOnly;
+
+  # シンクライアントに置く package。増やすときはここに書く。開発ツールは mac-studio に SSH して使う
+  thinPkgs = [
+    pkgs.aqua
+    pkgs.pinentry-curses
+    pkgs.gnupg
+    pkgs.lato
+    pkgs.neovim
+    pkgs.lazygit
+    pkgs.ripgrep
+    pkgs.fd
+    pkgs.jq
+    pkgs.python3 # 来歴の署名 (scripts/provenance-attest.py)
+    pkgs.age # direnv の use_secrets
+    pkgs.coreutils
+    pkgs.tree
+    pkgs.htop
+    pkgs.zstd
+    ghWithGhtkn
+  ]
+  ++ lib.optional hasGhtkn pkgs.ghtkn
+  ++ lib.optionals isDarwin [
+    pkgs.age-plugin-se
+    pkgs.ghostty-bin
+    pkgs.mas
+    pkgs.duti
+    pkgs.terminal-notifier
+    pkgs.iproute2mac
+  ]
+  ++ lib.filter (p: p != null) [
+    sayHook
+    herdr
+    plenoDlp # git の pre-commit
+  ];
+  thin = lib.filter (e: builtins.elem e.pkg thinPkgs) all;
 in
 {
   inherit
@@ -689,5 +726,5 @@ in
     herdr
     sayHook
     ;
-  all = cross ++ ghtknOnly ++ darwinOnly ++ darwinArmOnly;
+  inherit all thin;
 }

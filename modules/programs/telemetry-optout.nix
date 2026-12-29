@@ -35,11 +35,13 @@ in
     };
 
     # GOTELEMETRY は読み取り専用で、mode は go telemetry が書く設定ファイルにしか無い
-    activation.goTelemetryOff = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-      if [ "$(${pkgs.go}/bin/go telemetry)" != "off" ]; then
-        $DRY_RUN_CMD ${pkgs.go}/bin/go telemetry off
-      fi
-    '';
+    activation.goTelemetryOff = lib.mkIf (!config.dotfiles.thinClient) (
+      lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+        if [ "$(${pkgs.go}/bin/go telemetry)" != "off" ]; then
+          $DRY_RUN_CMD ${pkgs.go}/bin/go telemetry off
+        fi
+      ''
+    );
 
     # 新しく入った tool の telemetry を台帳と突き合わせる。走査は数分かかるので activation を待たせない
     activation.telemetryAudit = lib.hm.dag.entryAfter [ "writeBoundary" ] ''

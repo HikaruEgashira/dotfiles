@@ -13,10 +13,11 @@ let
     macbook-air = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAMxbH3D5XgwLpdmeErzYD4STws7IML7sCt6h+ZUhkCa";
     mac-studio = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAMxbH3D5XgwLpdmeErzYD4STws7IML7sCt6h+ZUhkCa";
     ms-a2 = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAMxbH3D5XgwLpdmeErzYD4STws7IML7sCt6h+ZUhkCa";
-    wsl = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKMgH2JVbVWM1JEQXafU+Zqeb9Ta1/YBkjPvnUbi8+Ff";
   };
   # 旧署名鍵 (現在の認証鍵) で署名済みの過去 commit をローカル検証し続けるため残す
   legacySigningPubKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMWXJjbIw2llLUJvEIJtklUkgdJAAfso2Jgoi+OaH0v9";
+  # 廃止した WSL の端末が署名した過去 commit の検証用
+  retiredWslSigningPubKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKMgH2JVbVWM1JEQXafU+Zqeb9Ta1/YBkjPvnUbi8+Ff";
   # 既存の allowed_signers の順序を保ち、複数端末に同じ公開鍵があっても一度だけ載せる
   verificationKeys = lib.unique (
     [
@@ -24,6 +25,7 @@ let
       legacySigningPubKey
     ]
     ++ lib.attrValues signingKeys
+    ++ [ retiredWslSigningPubKey ]
   );
 
   # SSH_AUTH_SOCK は認証 agent のまま、署名だけ署名 agent に向ける

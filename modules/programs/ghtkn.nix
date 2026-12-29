@@ -6,8 +6,7 @@
 # refresh token は agent backend でしか使えないため、8h 毎の device flow を避けて
 # 自動更新するには agent を launchd で常駐させ、login 後に 1 回 unlock する。
 # unlock は passphrase を永続化しない設計なので `ghtkn agent unlock --enable-refresh` を手で実行する。
-# WSL だけは dpapi.enable で、Windows の DPAPI で暗号化した passphrase から agent の起動ごとに自動で解除する。
-# linux (WSL) は root が容易に取れる環境なので refresh token を有効化しない (ghauth.sh)。
+# linux では refresh token を有効化しない (ghauth.sh)。
 #
 # App の階層 (docs/security/threat-model.md F7):
 #   ghtkn-hikae          開発用。workflows / actions write も持つ。sandbox の agent も既定 socket から使う
@@ -42,39 +41,14 @@ let
           - name: jarman-potato
             client_id: Iv23lifOlYpSnmUdsUuA
       '';
-  # After= は process の起動しか待たず、VM 再起動後は古い socket file も残るので、応答するまで待つ
-  waitForAgent = pkgs.writeShellScript "ghtkn-wait-agent" ''
-    for _ in {1..30}; do
-      ${pkgs.ghtkn}/bin/ghtkn info 2>/dev/null | ${pkgs.jq}/bin/jq -e '.agent.running' >/dev/null 2>&1 && exit 0
-      ${pkgs.coreutils}/bin/sleep 1
-    done
-    echo "ghtkn-unlock: ghtkn agent did not start listening. ghauth still unlocks by hand" >&2
-    exit 1
-  '';
 in
 {
   options.dotfiles.ghtkn = {
     readonly = lib.mkEnableOption "the read-only GitHub App as the only ghtkn app (thin client)";
-    dpapi = {
-      enable = lib.mkEnableOption "DPAPI で保管した passphrase で ghtkn agent を解除する helper (WSL 専用)";
-      dir = lib.mkOption {
-        type = lib.types.str;
-        readOnly = true;
-        default = "${config.xdg.dataHome}/ghtkn-dpapi";
-        description = "helper と保管値の置き場所。ai-sandbox は dir ごと deny する";
-      };
-    };
   };
 
   config = lib.mkMerge [
     {
-      assertions = [
-        {
-          assertion = cfg.dpapi.enable -> pkgs.stdenv.hostPlatform.isLinux;
-          message = "dotfiles.ghtkn.dpapi.enable は WSL 専用";
-        }
-      ];
-
       xdg.configFile."ghtkn/ghtkn.yaml".text = ''
         ${schema}
         # Client ID は秘密ではない (device flow は client secret を使わない)。
@@ -93,7 +67,7 @@ in
       };
 
       # `ghtkn agent stop` は exit 0 なので SuccessfulExit=false で crash だけ再起動する
-      # linux (WSL) も同じ常駐を systemd user service で持つ。exit 0 の stop では再起動しない
+      # linux も同じ常駐を systemd user service で持つ。exit 0 の stop では再起動しない
       systemd.user.services.ghtkn-agent = lib.mkIf (pkgs ? ghtkn && pkgs.stdenv.hostPlatform.isLinux) {
         Unit.Description = "ghtkn agent";
         Service = {
@@ -121,33 +95,5 @@ in
         };
       };
     }
-
-    (lib.mkIf (cfg.dpapi.enable && pkgs ? ghtkn) {
-      # ~/.local/bin は codex sandbox から読めるので、保管値と同じ deny 対象の dir に置く
-      home.file."${cfg.dpapi.dir}/ghtkn-unlock".source = pkgs.writeShellScript "ghtkn-unlock" ''
-        exec ${pkgs.python3}/bin/python3 -I ${./ghtkn/dpapi-unlock.py} \
-          --ghtkn ${pkgs.ghtkn}/bin/ghtkn \
-          --powershell /mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe \
-          --store ${lib.escapeShellArg "${cfg.dpapi.dir}/passphrase.dpapi"} \
-          "$@"
-      '';
-
-      # default.target に入れると oneshot の完了まで login が待つので、agent からだけ wants する。
-      # Wants は失敗を伝播しない。RemainAfterExit を付けないので agent の再起動でも解除し直す
-      systemd.user.services.ghtkn-unlock = {
-        Unit = {
-          Description = "Unlock ghtkn agent with the DPAPI-protected passphrase";
-          After = [ "ghtkn-agent.service" ];
-        };
-        Service = {
-          Type = "oneshot";
-          ExecStartPre = "${waitForAgent}";
-          ExecStart = "${cfg.dpapi.dir}/ghtkn-unlock unlock";
-          # oneshot の既定は無期限。helper 自身の timeout (復号 60 秒 + 解除 60 秒) と待機より長くする
-          TimeoutStartSec = 180;
-        };
-        Install.WantedBy = [ "ghtkn-agent.service" ];
-      };
-    })
   ];
 }

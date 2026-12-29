@@ -22,7 +22,7 @@ if ! ghtkn info 2>/dev/null | jq -e '.agent.running' >/dev/null; then
 fi
 
 # refresh token は unlock 時にしか有効化できないので darwin では --enable-refresh を付ける。
-# linux (WSL) は passwordless sudo と Windows 側の `wsl.exe -u root` で root が容易に取れるため、
+# linux の端末では保管した refresh token を守れる前提を置かず、
 # ghtkn の refresh-token docs に従い有効化しない (8h 毎に device flow をやり直す)
 if ghtkn info 2>/dev/null | jq -e '.agent.locked' >/dev/null; then
   if command -v launchctl >/dev/null; then

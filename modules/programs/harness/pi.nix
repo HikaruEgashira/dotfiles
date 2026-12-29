@@ -48,7 +48,8 @@ in
 ]
 // {
   launchd.agents.pi-extensions-update = {
-    enable = true;
+    # pi はシンクライアントに置かない
+    enable = !config.dotfiles.thinClient;
     config = {
       Label = "dev.egahika.pi-extensions-update";
       ProgramArguments = [ "${extensionsUpdate}" ];
