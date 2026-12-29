@@ -57,10 +57,12 @@ if [ "${TAILSCALE_GUI:-1}" = 1 ]; then
     f1a2afb589dc16487cff9f23c59d0021a1a4dcf8476d2637ab493c628422b810
 fi
 
-if [ ! -d /Applications/Xcode.app ]; then
-  /usr/bin/sudo -u hikae -H "$MAS" install 497799835
+if [ "${XCODE:-1}" = 1 ]; then
+  if [ ! -d /Applications/Xcode.app ]; then
+    /usr/bin/sudo -u hikae -H "$MAS" install 497799835
+  fi
+  verify_app /Applications/Xcode.app com.apple.dt.Xcode 59GAB85EFG
 fi
-verify_app /Applications/Xcode.app com.apple.dt.Xcode 59GAB85EFG
 
 if [ ! -d /Applications/Bitwarden.app ]; then
   /usr/bin/sudo -u hikae -H "$MAS" get 1352778147

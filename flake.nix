@@ -828,6 +828,7 @@
               names = c: map nixpkgs.lib.getName c.home.packages;
               air = names self.homeConfigurations.hikae.config;
               studio = names self.homeConfigurations."hikae@mac-studio".config;
+              xcode = h: self.darwinConfigurations.${h}.config.dotfiles.xcode;
               tools = [
                 "rustc"
                 "cargo"
@@ -838,6 +839,7 @@
                 "cocoapods"
               ];
             in
+            assert !(xcode "hikae") && xcode "mac-studio";
             assert builtins.all (t: !(builtins.elem t air) && builtins.elem t studio) tools;
             msA2.pkgs.writeText "thin-client-no-toolchain" "ok";
           thin-client-no-aws =
