@@ -15,6 +15,7 @@ _:
     ../../modules/darwin/tailscale-ssh.nix
     ../../modules/darwin/fleet-retire.nix
     ../../modules/darwin/sudo-agent-auth.nix
+    ../../modules/darwin/gpu-memory.nix
   ];
 
   # 外出先のスマホと macbook-air の通信を自宅回線から出す。低区分の ms-a2 は経由させない
