@@ -10,13 +10,12 @@ on:
       - main
 permissions:
   contents: read
-# 1 つのイベントにつき 1 run (2026-11-29、所有者の決定): fetchurl-provenance は validate の background の
+# 1 つのイベントにつき 1 run (2026-11-29、所有者の決定): fetchurl-provenance は full の background の
 # step になり、1 runner。
 # 検査は main への push で 1 度行う (2026-12-30、所有者の決定)。PR は 30 秒以内に終わる検査だけにする。
 jobs:
   # main の ruleset が `validate` の成功を求める。Nix を使わない台帳の検査だけを行う。
-  light:
-    name: validate
+  validate:
     if: github.event_name == 'pull_request'
     timeout-minutes: 2
     runs-on: ubuntu-24.04
@@ -29,7 +28,8 @@ jobs:
           python3 tests/pi-npm-provenance.py
           python3 tests/aqua-provenance-ledger.py
           python3 tests/fetchurl-provenance.py
-  validate:
+  # 名前を分ける。PR で skip された job が必須の `validate` を満たさないようにするため。
+  full:
     if: github.event_name != 'pull_request'
     timeout-minutes: 30
     runs-on: ubuntu-24.04

@@ -728,7 +728,7 @@ gh pr merge --auto --squash
 
 Mac の既定設定から外すには `modules/darwin/nix.nix` の `nix.settings` から `nix-community.cachix.org` の URL と公開鍵を外す。両 Mac がこの設定を使う。merge 後に対象の Mac で[来歴を検証して switch](#反映前の来歴検証) し、`nix config show substituters` と `nix config show trusted-public-keys` で確認する。`/etc/nix/nix.conf` は生成物である。
 
-flake と CI でも信頼を撤回する場合は `flake.nix` の `nixConfig` と `.github/workflows/ci.yml` の `validate` にある `extra-substituters` と `extra-trusted-public-keys` からも該当する URL と公開鍵を外す。Mac の既定設定だけを変更しても、flake 設定の受け入れ時と CI ではこのキャッシュが引き続き使われる。
+flake と CI でも信頼を撤回する場合は `flake.nix` の `nixConfig` と `.github/workflows/ci.yml` の `full` にある `extra-substituters` と `extra-trusted-public-keys` からも該当する URL と公開鍵を外す。Mac の既定設定だけを変更しても、flake 設定の受け入れ時と CI ではこのキャッシュが引き続き使われる。
 
 ## 6. 新マシン bootstrap (将来の自分のため)
 
