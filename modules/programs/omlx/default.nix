@@ -1,6 +1,9 @@
 { lib, pkgs, ... }:
 let
+  pi = builtins.fromJSON (builtins.readFile ./pi-models.json);
+  ds4f = lib.findSingle (m: m.id == "ds4f") null null pi.providers.omlx.models;
   limits = {
+    ds4fContext = ds4f.contextWindow;
     cache = {
       ssd_cache_max_size = "16GB";
       # 他の agent の作業にメモリを残す。SSD からの復元で足りる
