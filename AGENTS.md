@@ -45,8 +45,8 @@ Nix flake + nix-darwin + home-manager で aarch64-darwin の環境を宣言管�
 - ローカル source build は、理由を書いて `scripts/substitutable-gate-allow.txt` に載せた例外だけにする。それ以外は、`cache.nixos.org` から output が取れる pkg だけを Nix registry に入れ、無い CLI は checksum 必須の Aqua、GUI は hash と Team ID を検証する上流署名済み installer へ逃がす。`overrideAttrs` でハッシュを変質させるパッチも禁止。
 - git transport は HTTPS only。認証は `ghtkn git-credential` (8h の user access token。GitHub App は通常 `ghtkn-hikae`、Air と ms-a2 は `ghtkn-hikae-readonly`)。`gh` も ghtkn 経由の wrapper。再認証は `ghauth` を端末で実行する。
 - secret は `~/.config/secrets/env.age` に置き、`.envrc` の `use secrets <KEY>` で必要な repo にだけ渡す。シェル起動時の全キー export、commit、`home.file` へのハードコードはしない。
-- `flake.lock` は週次の `flake-update` workflow、`nix run .#update`、`nix flake update <input>` のどれかで更新し、PR で main に入れる。手元で更新したら `nix run .#substitutable-gate` を通す (`docs/operations.md` §1.3)。
-- CI を緑にしてから merge。
+- `flake.lock` は`flake-update` workflow (手で起動する)、`nix run .#update`、`nix flake update <input>` のどれかで更新し、PR で main に入れる。手元で更新したら `nix run .#substitutable-gate` を通す (`docs/operations.md` §1.3)。
+- PR の CI は 30 秒以内の検査だけ。全検査は merge 後に main で 1 度走るので、赤ければすぐ直す。
 
 ## コメント
 

@@ -10,10 +10,27 @@ on:
       - main
 permissions:
   contents: read
-# 1 つのイベントにつき 1 run (2026-11-29、所有者の決定): fetchurl-provenance は validate の background の
-# step になり、PR は 1 runner。
+# 1 つのイベントにつき 1 run (2026-11-29、所有者の決定): fetchurl-provenance は full の background の
+# step になり、1 runner。
+# 検査は main への push で 1 度行う (2026-12-30、所有者の決定)。PR は 30 秒以内に終わる検査だけにする。
 jobs:
+  # main の ruleset が `validate` の成功を求める。Nix を使わない台帳の検査だけを行う。
   validate:
+    if: github.event_name == 'pull_request'
+    timeout-minutes: 2
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Guard the provenance ledgers
+        run: |
+          python3 tests/pi-npm-provenance.py
+          python3 tests/aqua-provenance-ledger.py
+          python3 tests/fetchurl-provenance.py
+  # 名前を分ける。PR で skip された job が必須の `validate` を満たさないようにするため。
+  full:
+    if: github.event_name != 'pull_request'
     timeout-minutes: 30
     runs-on: ubuntu-24.04
     steps:
@@ -30,7 +47,7 @@ jobs:
             extra-substituters = https://nix-community.cachix.org
             extra-trusted-public-keys = nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs=
       - name: Lock newly added flake inputs before evaluation
-        # flake.nix に input を足した PR では lock entry が flake-update 経由で入るまで欠ける。
+        # flake.nix に input を足した変更では lock entry が flake-update 経由で入るまで欠ける。
         # eval 中に nix が flake.lock を書き換えると formatter check の source hash が崩れるため、先に lock を確定させる
         timeout-minutes: 5
         run: nix flake lock

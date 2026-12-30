@@ -35,7 +35,7 @@ pin する platform は `aqua.yaml` の `checksum.supported_envs` (darwin、linu
 
 Aqua 自体は npm provenance を検証できない。そのため `scripts/aqua-provenance.sh` が来歴を検証し、検証済み artifact の sha256 と `aqua-checksums.json` の pin が一致することを CI で保証する。Aqua は install 時にその pin だけを照合する。
 
-更新は `.github/workflows/aqua-update.yml` が週次 (月曜) で行う。`scripts/aqua-bump.sh` が npm 公開から 3 日以上経った最新安定版へ `aqua.yaml` を上げて checksum を更新し、`scripts/aqua-provenance.sh` が通った場合だけ `bot/aqua-update` branch から PR を作る。commit は `scripts/signed-commit.sh` で GitHub に署名させ、PR に auto-merge を付ける。bot の PR の CI は承認待ちで止まるので、PR の画面で承認する。承認後に必須 check (`validate` の来歴検証を含む) が通ると自動で merge される。workflow は承認を待たずに同じ commit の CI を dispatch して完了まで待ち、失敗すれば workflow も赤になる。dispatch した CI は必須 check に数えられない。手元へは Home Manager の activationPackage で反映する。手動で上げる場合も同じ script を使う。
+更新は `.github/workflows/aqua-update.yml` を手で起動して行う (`gh workflow run aqua-update.yml`)。定期実行はしない。`scripts/aqua-bump.sh` が npm 公開から 3 日以上経った最新安定版へ `aqua.yaml` を上げて checksum を更新し、`scripts/aqua-provenance.sh` が通った場合だけ `bot/aqua-update` branch から PR を作る。commit は `scripts/signed-commit.sh` で GitHub に署名させる。workflow は同じ commit の全検査 (`ci.yml`、来歴検証を含む) を dispatch して完了まで待ち、通った場合だけ PR に auto-merge を付ける。失敗すれば workflow も赤になる。bot の PR の CI は承認待ちで止まるので、PR の画面で承認する。PR の必須 check (`validate`) は 30 秒以内の台帳の検査だけで、承認後に通ると自動で merge される。手元へは Home Manager の activationPackage で反映する。手動で上げる場合も同じ script を使う。
 
 ```bash
 nix shell --inputs-from . nixpkgs#aqua nixpkgs#jq nixpkgs#curl --command bash scripts/aqua-bump.sh
@@ -81,7 +81,7 @@ allowlist は「cache に無いと分かっていて持っているもの」の�
 
 `flake-update.yml` の gate が失敗したときは、直前の step がログと job summary に出す input ごとの旧 rev と新 rev で、bump 後の rev を確認できる。
 
-gate を通った bump は、`flake-update` branch の PR になる。bot の PR の CI は承認されるまで動かない。Actions の画面で承認すると、CI が緑になった後に自動で merge される。main への直接 push は、署名と必須 check の ruleset に拒否される。
+gate を通った bump は、`flake-update` branch の PR になる。workflow が dispatch した全検査が通ると auto-merge が付く。bot の PR の CI は承認されるまで動かない。Actions の画面で承認すると、CI が緑になった後に自動で merge される。main への直接 push は、署名と必須 check の ruleset に拒否される。
 
 ### 1.4 ms-a2 の gypxy hub を上げる (module: `modules/programs/gypxy.nix`)
 
@@ -728,7 +728,7 @@ gh pr merge --auto --squash
 
 Mac の既定設定から外すには `modules/darwin/nix.nix` の `nix.settings` から `nix-community.cachix.org` の URL と公開鍵を外す。両 Mac がこの設定を使う。merge 後に対象の Mac で[来歴を検証して switch](#反映前の来歴検証) し、`nix config show substituters` と `nix config show trusted-public-keys` で確認する。`/etc/nix/nix.conf` は生成物である。
 
-flake と CI でも信頼を撤回する場合は `flake.nix` の `nixConfig` と `.github/workflows/ci.yml` の `validate` にある `extra-substituters` と `extra-trusted-public-keys` からも該当する URL と公開鍵を外す。Mac の既定設定だけを変更しても、flake 設定の受け入れ時と CI ではこのキャッシュが引き続き使われる。
+flake と CI でも信頼を撤回する場合は `flake.nix` の `nixConfig` と `.github/workflows/ci.yml` の `full` にある `extra-substituters` と `extra-trusted-public-keys` からも該当する URL と公開鍵を外す。Mac の既定設定だけを変更しても、flake 設定の受け入れ時と CI ではこのキャッシュが引き続き使われる。
 
 ## 6. 新マシン bootstrap (将来の自分のため)
 
