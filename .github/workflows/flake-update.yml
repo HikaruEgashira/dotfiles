@@ -1,7 +1,6 @@
 name: "flake-update"
 on:
-  schedule:
-    - cron: "0 4 * * 1" # 毎週月曜 04:00 UTC (= 月曜 13:00 JST)
+  # 定期実行はしない。更新が要るときに手で起動する。
   workflow_dispatch:
     inputs:
       dry_run:
@@ -84,11 +83,10 @@ jobs:
           url=$(gh pr list --head flake-update --base main --state open --json url --jq '.[0].url // empty')
           if [ -z "$url" ]; then
             url=$(gh pr create --head flake-update --base main --title "$title" \
-              --body "flake-update.yml による bump。substitutable-gate は通過済み。bot の PR の CI は承認されるまで動かない。承認後に CI が緑になれば自動で merge される。")
+              --body "flake-update.yml による bump。substitutable-gate は通過済み。bot の PR の CI は承認されるまで動かない。この workflow の全検査が通り、PR の CI が承認後に緑になれば自動で merge される。")
           else
             gh pr edit "$url" --title "$title"
           fi
-          gh pr merge "$url" --auto --squash
           {
             echo "pushed=true"
             echo "sha=$sha"
@@ -101,6 +99,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ steps.push.outputs.sha }}
+          PR_URL: ${{ steps.push.outputs.url }}
         run: |
           set -euo pipefail
           gh workflow run ci.yml --ref flake-update
@@ -113,6 +112,8 @@ jobs:
           done
           [ -n "$run_id" ] || { echo "CI run not found for $SHA" >&2; exit 1; }
           gh run watch "$run_id" --exit-status --interval 30
+          # PR の検査は軽いので、この CI が通ってから auto-merge を付ける
+          gh pr merge "$PR_URL" --auto --squash --match-head-commit "$SHA"
       - name: Report the result on the Issue
         if: ${{ always() && inputs.issue_number }}
         timeout-minutes: 5

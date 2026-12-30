@@ -1,7 +1,6 @@
 name: "aqua-update"
 on:
-  schedule:
-    - cron: "0 3 * * 1" # 毎週月曜 03:00 UTC (= 月曜 12:00 JST)
+  # 定期実行はしない。更新が要るときに手で起動する。
   workflow_dispatch:
     inputs:
       dry_run:
@@ -56,17 +55,17 @@ jobs:
           bash scripts/signed-commit.sh "$BRANCH" "$title" \
             modules/programs/aqua/aqua.yaml modules/programs/aqua/aqua-checksums.json >"$RUNNER_TEMP/sha"
           sha=$(cat "$RUNNER_TEMP/sha")
-          body="aqua-update.yml による週次 bump。scripts/aqua-provenance.sh は通過済み。bot の PR の CI は承認されるまで動かない。承認後に CI が緑になれば自動で merge される。"
+          body="aqua-update.yml による bump。scripts/aqua-provenance.sh は通過済み。bot の PR の CI は承認されるまで動かない。この workflow の全検査が通り、PR の CI が承認後に緑になれば自動で merge される。"
           url=$(gh pr list --head "$BRANCH" --base main --state open --json url --jq '.[0].url // empty')
           if [ -z "$url" ]; then
             url=$(gh pr create --head "$BRANCH" --base main --title "$title" --body "$body")
           else
             gh pr edit "$url" --title "$title" --body "$body"
           fi
-          gh pr merge "$url" --auto --squash
           {
             echo "pushed=true"
             echo "sha=$sha"
+            echo "url=$url"
           } >>"$GITHUB_OUTPUT"
       - name: Run CI for the pushed commit
         # PR の CI の承認を待たずに、bump が壊れているかどうかをこの workflow の結果にする
@@ -76,6 +75,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BRANCH: bot/aqua-update
           SHA: ${{ steps.push.outputs.sha }}
+          PR_URL: ${{ steps.push.outputs.url }}
         run: |
           set -euo pipefail
           gh workflow run ci.yml --ref "$BRANCH"
@@ -88,3 +88,5 @@ jobs:
           done
           [ -n "$run_id" ] || { echo "CI run not found for $SHA" >&2; exit 1; }
           gh run watch "$run_id" --exit-status --interval 30
+          # PR の検査は軽いので、この CI が通ってから auto-merge を付ける
+          gh pr merge "$PR_URL" --auto --squash --match-head-commit "$SHA"
