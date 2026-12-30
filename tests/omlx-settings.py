@@ -39,6 +39,15 @@ class SettingsTest(unittest.TestCase):
         self.path.write_text(json.dumps(self.settings))
         self.path.chmod(0o600)
 
+    def test_context_only_for_ds4f(self):
+        path = self.path.with_name("model_settings.json")
+        data = {"version": 3, "models": {"flash": {"model_alias": "ds4f", "mtp_enabled": True}, "other": {}}}
+        path.write_text(json.dumps(data))
+        omlx.apply_limits(self.home, self.system_apps, dict(limits, ds4fContext=409600))
+        data["models"]["flash"]["max_context_window"] = 409600
+        self.assertEqual(json.loads(path.read_text()), data)
+        self.assertNotIn("ds4fContext", json.loads(self.path.read_text()))
+
     def apply(self):
         omlx.apply_limits(self.home, self.system_apps, limits)
 

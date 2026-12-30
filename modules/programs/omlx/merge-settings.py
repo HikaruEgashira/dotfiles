@@ -14,17 +14,24 @@ def apply_limits(home, system_apps, limits):
     if not any((apps / "oMLX.app").is_dir() for apps in (home / "Applications", system_apps)):
         return
 
-    path = home / ".omlx/settings.json"
+    limits = limits.copy()
+    context = limits.pop("ds4fContext", None)
+    if context is not None:
+        update_file(home / ".omlx/model_settings.json", {}, context)
+    update_file(home / ".omlx/settings.json", limits)
+
+
+def update_file(path, limits, context=None):
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except FileNotFoundError:
         return
 
     with os.fdopen(fd, "rb") as source:
-        merge_settings(path, source, limits)
+        merge_settings(path, source, limits, context)
 
 
-def merge_settings(path, source, limits):
+def merge_settings(path, source, limits, context):
     original = os.fstat(source.fileno())
     if not stat.S_ISREG(original.st_mode) or original.st_uid != os.geteuid():
         raise ValueError("expected a user-owned regular file")
@@ -32,9 +39,22 @@ def merge_settings(path, source, limits):
     settings = json.loads(contents)
     if not isinstance(settings, dict):
         raise ValueError("expected a settings object")
+    if context is not None:
+        models = settings.get("models", {})
+        if not isinstance(models, dict):
+            raise ValueError("expected a model map")
+        limits = {
+            name: {"max_context_window": context}
+            for name, model in models.items()
+            if isinstance(model, dict) and model.get("model_alias") == "ds4f"
+        }
+        if not limits:
+            return
+    else:
+        models = settings
     changed = stat.S_IMODE(original.st_mode) != 0o600
     for section, values in limits.items():
-        current = settings.setdefault(section, {})
+        current = models.setdefault(section, {})
         if not isinstance(current, dict):
             raise ValueError("expected a settings section")
         for key, value in values.items():
