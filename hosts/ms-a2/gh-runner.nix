@@ -61,7 +61,10 @@
       "HikaruEgashira/hikaevi-personal"
     ];
 
-    base.extraSetup = "npm install -g --ignore-scripts @earendil-works/pi-coding-agent@1.2.0";
+    base = {
+      nodeVersion = "24";
+      extraSetup = "npm install -g --ignore-scripts @earendil-works/pi-coding-agent@1.2.0";
+    };
 
     # 秘密ではない。gh-intel/gh-intel packages/github-runners の terraform output local_broker
     broker = {
