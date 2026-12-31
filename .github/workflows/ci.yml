@@ -66,6 +66,7 @@ jobs:
       - name: Run activation tests
         timeout-minutes: 5
         run: |
+          PATH="$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#bun)/bin:$PATH"
           for t in tests/*.sh; do
             echo "==> $t"
             bash "$t"
