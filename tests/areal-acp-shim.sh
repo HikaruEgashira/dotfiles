@@ -72,6 +72,31 @@ single = {
 }
 raw = (json.dumps(single) + "\n").encode("utf-8")
 assert mod.transform_message(raw) == raw
+
+# streaming server_error で自動 continue を挿入し、成功応答を元の id に戻す
+tracker = mod.PromptRetryTracker(max_retries=2)
+prompt_req = {"jsonrpc": "2.0", "id": 7, "method": "session/prompt", "params": {"sessionId": "s1", "prompt": [{"type": "text", "text": "hi"}]}}
+tracker.observe_client_message((json.dumps(prompt_req) + "\n").encode("utf-8"))
+
+err_resp = {"jsonrpc": "2.0", "id": 7, "error": {"code": -32002, "message": 'model reported a streaming error (event=error, code=None, type=Some("server_error"), reason=None)'}}
+client_line, retry_req = tracker.handle_server_line((json.dumps(err_resp) + "\n").encode("utf-8"))
+assert client_line is None
+retry_obj = json.loads(retry_req.decode("utf-8"))
+assert retry_obj["method"] == "session/prompt"
+assert retry_obj["params"]["sessionId"] == "s1"
+assert "Continue" in retry_obj["params"]["prompt"][0]["text"]
+
+ok_resp = {"jsonrpc": "2.0", "id": retry_obj["id"], "result": {"stopReason": "end_turn"}}
+client_line, retry_req = tracker.handle_server_line((json.dumps(ok_resp) + "\n").encode("utf-8"))
+assert retry_req is None
+assert json.loads(client_line.decode("utf-8")) == {"jsonrpc": "2.0", "id": 7, "result": {"stopReason": "end_turn"}}
+
+# session/cancel 済みならリトライしない
+tracker2 = mod.PromptRetryTracker(max_retries=2)
+tracker2.observe_client_message((json.dumps(prompt_req) + "\n").encode("utf-8"))
+tracker2.observe_client_message((json.dumps({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": "s1"}}) + "\n").encode("utf-8"))
+client_line, retry_req = tracker2.handle_server_line((json.dumps(err_resp) + "\n").encode("utf-8"))
+assert retry_req is None and client_line is not None
 PY
 
-echo "ok: acp-shim isolates colliding MCP env vars without altering non-colliding requests"
+echo "ok: acp-shim isolates colliding MCP env vars and auto-continues transient server_error"
