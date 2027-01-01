@@ -338,18 +338,22 @@ class Handler(BaseHTTPRequestHandler):
         self.close_connection = True
         self.send_response_only(status)
         self.send_header("Connection", "close")
+        self.send_header("Cache-Control", "no-store")
+        if status == 405:
+            self.send_header("Allow", "POST")
         if status != 204:
             reason = message or {
                 400: "Invalid Index 01 webhook v1 request.",
                 401: "Check Sign requests, signing secret and phone clock.",
                 403: "Funnel not accepted. Use the VPN.",
+                405: "Index 01 の受信先に接続しました。Pebble アプリから署名付きのテストを送信できます。",
                 413: "Recording too large or too long.",
                 415: "Use multipart. Turn off Send as JSON.",
                 422: "Unusable audio or transcript.",
                 502: "Invalid transcription response. Retry later.",
                 503: "Temporarily unavailable. Retry later.",
             }.get(status, "Request failed.")
-            body = (reason + "\n").encode("ascii")
+            body = (reason + "\n").encode("utf-8")
             self.send_header("Content-Type", "text/plain; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
         self.end_headers()

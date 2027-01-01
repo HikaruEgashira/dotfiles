@@ -1,8 +1,9 @@
 """Manage only the Mac Studio Index 01 HTTPS mount. No changes without add/remove."""
 
 import argparse
-from contextlib import closing
+from contextlib import closing, contextmanager
 from copy import deepcopy
+import errno
 import fcntl
 from hashlib import sha256
 from http.client import HTTPConnection, HTTPException, HTTPSConnection
@@ -30,6 +31,32 @@ FUNNEL = b"Funnel not accepted. Use the VPN.\n"
 
 class Refuse(Exception):
     pass
+
+
+@contextmanager
+def diagnose(stage):
+    try:
+        yield
+    except (OSError, HTTPException) as error:
+        number = getattr(error, "errno", None)
+        if isinstance(error, socket.gaierror):
+            detail = "DNS lookup"
+        elif isinstance(error, ssl.SSLCertVerificationError):
+            detail = "TLS certificate verification"
+            code = getattr(error, "verify_code", None)
+            if type(code) is int:
+                detail += f" (verify_code={code})"
+        elif isinstance(error, ssl.SSLError):
+            detail = "TLS"
+        elif isinstance(error, TimeoutError):
+            detail = "timeout"
+        elif isinstance(error, HTTPException):
+            detail = "HTTP protocol"
+        else:
+            detail = errno.errorcode.get(number, "socket or file I/O") if type(number) is int else "I/O"
+        if type(number) is int:
+            detail += f" (errno={number})"
+        raise Refuse(f"{stage} failed during {detail}.") from None
 
 
 def status():
@@ -78,7 +105,7 @@ def request(method, body=None, etag=None):
         if not isinstance(etag, str) or not re.fullmatch("[0-9a-f]{64}", etag) or not body:
             raise Refuse("Missing a valid Serve precondition.")
         headers.update({"Content-Type": "application/json", "If-Match": etag})
-    with closing(LocalAPI("local-tailscaled.sock", timeout=10)) as conn:
+    with diagnose(f"Tailscale LocalAPI {method}"), closing(LocalAPI("local-tailscaled.sock", timeout=10)) as conn:
         conn.request(method, API_PATH, body, headers)
         with conn.getresponse() as response:
             if response.status == 412:
@@ -147,20 +174,22 @@ def probe(host=None):
               "recordedAt": str(now * 1000), "client": "ring"}
     body = "".join(f'--probe\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'
                    for k, v in fields.items()) + "--probe--\r\n"
-    def check(connection, path, extra, code, message):
-        with closing(connection) as conn:
+    def check(connection, path, extra, code, message, stage):
+        with diagnose(stage), closing(connection) as conn:
             conn.request("POST", path, body.encode("ascii"), headers | extra)
             with conn.getresponse() as response:
                 if (response.status != code or response.read(len(message) + 1) != message
                         or response.length):
-                    raise Refuse("Unexpected Index 01 rejection response.")
+                    raise Refuse(f"{stage} returned an unexpected response (HTTP {response.status}).")
 
-    check(HTTPConnection("127.0.0.1", 18401, timeout=4), "/", {}, 401, UNSIGNED)
-    check(HTTPConnection("127.0.0.1", 18401, timeout=4), "/", {"Tailscale-Funnel-Request": "?1"}, 403, FUNNEL)
+    check(HTTPConnection("127.0.0.1", 18401, timeout=4), "/", {}, 401, UNSIGNED, "Local bridge signature check")
+    check(HTTPConnection("127.0.0.1", 18401, timeout=4), "/", {"Tailscale-Funnel-Request": "?1"},
+          403, FUNNEL, "Local bridge Funnel check")
     if host:
         # http.client does not follow redirects. Only the unsigned test goes over HTTPS.
-        check(HTTPSConnection(host, 443, timeout=10, context=ssl.create_default_context()),
-              MOUNT, {}, 401, UNSIGNED)
+        with diagnose("Serve HTTPS client setup"):
+            connection = HTTPSConnection(host, 443, timeout=10, context=ssl.create_default_context())
+        check(connection, MOUNT, {}, 401, UNSIGNED, "Serve HTTPS self-check")
 
 
 def manage(action):

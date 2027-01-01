@@ -213,7 +213,9 @@ class IndexTests(unittest.TestCase):
 
     def test_http_and_form_limits(self):
         with patch.object(app, "decode") as decode:
-            self.check(405, method="GET")
+            for path in ("/", "/index-01"):
+                self.assertIn("Index 01 の受信先に接続しました", self.check(405, method="GET", path=path).decode())
+            self.assertEqual(self.receipts(), [])
             self.check(404, path="/index-01/extra")
             self.check(404, path="//index-01")
             self.check(400, extra="Content-Length: 0\r\n")
