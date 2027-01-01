@@ -8,21 +8,21 @@
 
 Mac Studio の適用・同期・復旧は独立した `~/ghq/github.com/HikaruEgashira/mac-studio/README.md` を参照。Studio の `flake.lock` がこのリポジトリの共通モジュールの版を固定する。共有部分を Studio に反映するときは、Studio 側で `dotfiles` 入力を変更後のリビジョンに更新する。ms-a2 の配備は [pull-cd](ms-a2-deploy.md) が行う。
 
-| やりたいこと          | コマンド                                               | 備考                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| --------------------- | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Air のユーザー層      | `nix run .#homeConfigurations.hikae.activationPackage` | `~/dotfiles` の main で Home Manager のみを適用。sudo と OS 層の build は不要                                                                                                                                                                                                                                                                                                                                                                                                 |
-| Air の OS 反映        | `cd ~/dotfiles && nix run .#switch`                    | [来歴検証](#反映前の来歴検証) が先に走り、失敗すると両層とも未適用。成功後にユーザー層を適用し、OS 層に差分があれば `sudo darwin-rebuild switch` を実行する                                                                                                                                                                                                                                                                                                                   |
-| ledger 棚卸し         | `nix run ~/dotfiles#audit`                             | purpose 別集計 + 全 entry 表。続けて gh extension の実行ファイルを検証し、dangling symlink や実行ファイル欠落があれば終了コード 1 (復旧は 4.8)                                                                                                                                                                                                                                                                                                                                |
-| Air の launchd 棚卸し | `nix run ~/dotfiles#launchd-audit`                     | 野良 agent を `UNKNOWN` 報告。一覧と撤去は `docs/launchd.md`                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| XDG 棚卸し            | `nix run ~/dotfiles#xdg-audit`                         | 宣言した entry と live の drift (未移設 / legacy と target の両存 / env 不一致) を報告。entry 自体は `lib/xdg-entries.nix`                                                                                                                                                                                                                                                                                                                                                    |
-| 静的検査              | `cd ~/dotfiles && nix run .#lint`                      | statix + deadnix + shellcheck (CI と同一)                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| 整形                  | `cd ~/dotfiles && nix fmt`                             | nixfmt + prettier + shfmt                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| flake gate            | `nix flake check ~/dotfiles --accept-flake-config`     | formatter + eval + apps + checks                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| inputs 更新           | `cd ~/dotfiles && nix run .#update`                    | 全 inputs を latest に bump + substitutable gate (1.3)。変更した `flake.lock` は PR で main に入れてから適用する。週次の `flake-update` workflow も同じ gate を通した変更を PR にする                                                                                                                                                                                                                                                                                         |
-| cache 検査            | `cd ~/dotfiles && nix run .#substitutable-gate`        | 現 lock で darwin system + home activation の閉包に cache.nixos.org から取れない package が無いことを確認する (1.3)                                                                                                                                                                                                                                                                                                                                                           |
-| 容量 maintenance      | `~/dotfiles/scripts/disk-maintenance.sh --dry-run`     | 旧パスは再取得できるキャッシュだけ毎回消し、残りはログに記録する。artex / containers / Codex / oMLX (§7) の大きさを週次で `~/.local/state/disk-maintenance/sizes.tsv` に記録する。空き率が 10% 未満のときだけ Nix 旧世代と GC → optimise → キャッシュ → 再取得できる Codex 旧版の順に回収し、目標に届いた時点で止まる。ARTEX・ゴミ箱・Podman は候補を表示する。launchd は 6h 毎 + login 時。実削除は `--dry-run` を外す。手元に要らない大物は `--archive PATH` で S3 へ (7.2) |
-| ghq clone 棚卸し      | `~/dotfiles/scripts/ghq-clean.py --dry-run`            | clone root と upstream 無し branch / local-only commit を表示し、どちらかがある clone は `--allow-unpushed` を付けない限り保護する。定期実行も dry-run のみ。詳細と明示削除手順は 7.3                                                                                                                                                                                                                                                                                         |
-| 同期実績              | `tail -n5 ~/.cache/dotfiles-sync/metrics.jsonl`        | `ts / outcome / wall_s / head_before / head_after / xdg_drift / launchd_drift / pending`。ユーザー層の適用成功は `outcome=applied` で確認する                                                                                                                                                                                                                                                                                                                                 |
+| やりたいこと          | コマンド                                                     | 備考                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| --------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Air のユーザー層      | `nix run .#homeConfigurations.hikae.activationPackage`       | `~/dotfiles` の main で Home Manager のみを適用。sudo と OS 層の build は不要                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Air の OS 反映        | `cd ~/dotfiles && nix run .#switch`                          | [来歴検証](#反映前の来歴検証) が先に走り、失敗すると両層とも未適用。成功後にユーザー層を適用し、OS 層に差分があれば `sudo darwin-rebuild switch` を実行する                                                                                                                                                                                                                                                                                                                   |
+| ledger 棚卸し         | `nix run ~/dotfiles#audit`                                   | purpose 別集計 + 全 entry 表。続けて gh extension の実行ファイルを検証し、dangling symlink や実行ファイル欠落があれば終了コード 1 (復旧は 4.8)                                                                                                                                                                                                                                                                                                                                |
+| Air の launchd 棚卸し | `nix run ~/dotfiles#launchd-audit`                           | 野良 agent を `UNKNOWN` 報告。一覧と撤去は `docs/launchd.md`                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| XDG 棚卸し            | `nix run ~/dotfiles#xdg-audit`                               | 宣言した entry と live の drift (未移設 / legacy と target の両存 / env 不一致) を報告。entry 自体は `lib/xdg-entries.nix`                                                                                                                                                                                                                                                                                                                                                    |
+| 静的検査              | `cd ~/dotfiles && nix run .#lint`                            | statix + deadnix + shellcheck (CI と同一)                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| 整形                  | `cd ~/dotfiles && nix fmt`                                   | nixfmt + prettier + shfmt                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| flake gate            | `nix flake check ~/dotfiles --accept-flake-config`           | formatter + eval + apps + checks                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| inputs 更新           | `cd ~/dotfiles && nix run .#update`                          | 全 inputs を latest に bump + substitutable gate (1.3)。変更した `flake.lock` は PR で main に入れてから適用する。週次の `flake-update` workflow も同じ gate を通した変更を PR にする                                                                                                                                                                                                                                                                                         |
+| cache 検査            | `cd ~/dotfiles && nix run .#substitutable-gate`              | 現 lock で darwin system + home activation の閉包に cache.nixos.org から取れない package が無いことを確認する (1.3)                                                                                                                                                                                                                                                                                                                                                           |
+| 容量 maintenance      | `~/dotfiles/scripts/disk-maintenance.sh --dry-run`           | 旧パスは再取得できるキャッシュだけ毎回消し、残りはログに記録する。artex / containers / Codex / oMLX (§7) の大きさを週次で `~/.local/state/disk-maintenance/sizes.tsv` に記録する。空き率が 10% 未満のときだけ Nix 旧世代と GC → optimise → キャッシュ → 再取得できる Codex 旧版の順に回収し、目標に届いた時点で止まる。ARTEX・ゴミ箱・Podman は候補を表示する。launchd は 6h 毎 + login 時。実削除は `--dry-run` を外す。手元に要らない大物は `--archive PATH` で S3 へ (7.2) |
+| ghq clone 棚卸し      | `bun --no-install ~/dotfiles/scripts/ghq-clean.ts --dry-run` | clone root と upstream 無し branch / local-only commit を表示し、どちらかがある clone は `--allow-unpushed` を付けない限り保護する。定期実行も dry-run のみ。詳細と明示削除手順は 7.3                                                                                                                                                                                                                                                                                         |
+| 同期実績              | `tail -n5 ~/.cache/dotfiles-sync/metrics.jsonl`              | `ts / outcome / wall_s / head_before / head_after / xdg_drift / launchd_drift / pending`。ユーザー層の適用成功は `outcome=applied` で確認する                                                                                                                                                                                                                                                                                                                                 |
 
 Air の `dotfiles-sync` は毎日 09:00 に GitHub 上の dotfiles の main をコミット単位で固定する。OS 層を build し、現行世代と異なれば `pending=yes` を記録する。次にユーザー層を build・適用する。この段階で失敗しても `pending=yes` と `outcome=error` が一緒に残る。次回の同期で再試行する。
 
@@ -51,11 +51,11 @@ Claude は Nix / Aqua の管理外で、公式 installer (`curl -fsSL https://cl
 
 ### 1.2 cache に無い package
 
-| 所有              | 対象                                                                                                               | 検証                                            |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------- |
-| Nix binary cache  | `arm-none-eabi-gcc`, `iverilog`, Ghostty                                                                           | `cache.nixos.org` の output                     |
+| 所有              | 対象                                                                                                                             | 検証                                            |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| Nix binary cache  | `arm-none-eabi-gcc`, `iverilog`, Ghostty                                                                                         | `cache.nixos.org` の output                     |
 | Aqua              | `gws`, `gt`, `higgsfield`, `sisakulint`, `bw`, `codex`, `opencode`, `sakana`, `t3`, `gypxy`, `flyctl`, NuPhy tools, `speech.cpp` | pin した release asset と `aqua-checksums.json` |
-| system activation | Xcode (Mac Studio), Bitwarden, Secretive (MacBook Air)                                                             | 上流配布物の検証と app の署名                   |
+| system activation | Xcode (Mac Studio), Bitwarden, Secretive (MacBook Air)                                                                           | 上流配布物の検証と app の署名                   |
 
 Aqua は `~/.local/share/aquaproj-aqua/bin` に proxy だけを作り、初回実行時に asset を取得する。`AQUA_ENFORCE_CHECKSUM` と `AQUA_ENFORCE_REQUIRE_CHECKSUM` は常に有効。system app は存在しない時だけ固定 installer から導入し、既存 app の更新や downgrade はしない。
 
@@ -611,7 +611,7 @@ plist は `/nix` のマウント前に読める実ファイルとして nix-darw
 
 復旧後に `nix run ~/dotfiles#audit` を再実行する。
 
-symlink 型の clone は `ghq-clean.py` が `gh extension target` として保護する (7.3)。
+symlink 型の clone は `ghq-clean.ts` が `gh extension target` として保護する (7.3)。
 
 ### 4.9 AWS の SSO session を張り直す / broker が応答しない
 
@@ -631,7 +631,7 @@ sandbox 内の `aws sso login` は cache に書けず失敗する。これは仕
 
 ### 4.10 telemetry-audit が未分類の tool を報告した
 
-Home Manager の activation ごとに `scripts/telemetry-scan.py` が背景で走り、Nix profile・Aqua pkgs・`/Applications` のバイナリから telemetry 用の環境変数名と送信先ホストを抽出する。`lib/telemetry-ledger.json` に無い tool を見つけると macOS 通知を出し、詳細を `~/.local/state/telemetry-audit.log` に残す。手動では `nix run .#telemetry-audit` (未分類があれば exit 1、`--json` で全検出結果)。走査結果は `~/.cache/telemetry-audit.json` に size/mtime で cache する。
+Home Manager の activation ごとに `scripts/telemetry-scan.ts` が背景で走り、Nix profile・Aqua pkgs・`/Applications` のバイナリから telemetry 用の環境変数名と送信先ホストを抽出する。`lib/telemetry-ledger.json` に無い tool を見つけると macOS 通知を出し、詳細を `~/.local/state/telemetry-audit.log` に残す。手動では `nix run .#telemetry-audit` (未分類があれば exit 1、`--json` で全検出結果)。走査結果は `~/.cache/telemetry-audit.json` に size/mtime で cache する。
 
 台帳への分類:
 
@@ -641,7 +641,7 @@ Home Manager の activation ごとに `scripts/telemetry-scan.py` が背景で�
 | `blocked`  | opt-out が無い                           | `domains` に NextDNS の拒否リストに登録する送信先 hostname を記録する                         |
 | `none`     | 検出は文字列の誤検出 (検知対象の API 等) | 誤検出の理由を `via`                                                                          |
 
-`telemetry-scan.py` は台帳への分類を確認する。`domains` を書いても NextDNS の設定は変わらない。`disabled` の送信先も含めて DNS で遮断する場合は、対象の NextDNS プロファイルの拒否リストに追加し、§3.3 でそのプロファイルの利用を確認してから対象ドメインの問い合わせが遮断されることを確認する。opt-out の可否は上流 docs か実装 (`--help`、bundle 内の設定読み込み処理) で確かめる。
+`telemetry-scan.ts` は台帳への分類を確認する。`domains` を書いても NextDNS の設定は変わらない。`disabled` の送信先も含めて DNS で遮断する場合は、対象の NextDNS プロファイルの拒否リストに追加し、§3.3 でそのプロファイルの利用を確認してから対象ドメインの問い合わせが遮断されることを確認する。opt-out の可否は上流 docs か実装 (`--help`、bundle 内の設定読み込み処理) で確かめる。
 
 ### 4.11 停電・tailnet 断からの復旧と常時観測 (module: `hosts/ms-a2/tailnet-observer.nix`)
 
@@ -760,7 +760,7 @@ cd ~/dotfiles
 Mac ではログイン時と以降 10 分毎に `dev.egahika.resource-audit` が測定する。メモリ圧力は `kern.memorystatus_vm_pressure_level` の 1 が normal、2 が warning、4 が critical。取得失敗や未知の値は unknown になる。`memory_pressure -Q` の空き率は参考値として別に記録する。ディスク空き率は監査と回収の両方で `df -Pk "$HOME"` の Available ÷ 1024-blocks を使う。9.99% は回収対象、10% は目標達成。
 
 ```sh
-python3 -I ~/dotfiles/scripts/resource-audit.py --dry-run          # 今の測定値だけを表示
+bun --no-install ~/dotfiles/scripts/resource-audit.ts --dry-run          # 今の測定値だけを表示
 tail -n 4 "${XDG_STATE_HOME:-$HOME/.local/state}/resource-audit/history.jsonl"
 launchctl print "gui/$(id -u)/dev.egahika.resource-audit" | grep -E 'state =|runs =|last exit code'
 launchctl print "gui/$(id -u)/dev.egahika.disk-maintenance" | grep -E 'state =|runs =|last exit code'
@@ -826,16 +826,16 @@ upload 後に `head-object` の `ContentLength` と `x-amz-meta-sha256` を手�
 
 `clean-worktree.sh` は未ロックの branch 付き worktree を対象にする。マージ済み PR の head SHA が一致するか、origin の既定 branch に取り込み済みか、最終活動から 7 日を超える場合に、未コミット・未追跡・ignore 対象のファイルがないことを確認して削除する。`--force` でもこの確認を行う。ローカル branch は origin の既定 branch に同じコミットが含まれる場合だけ削除する。未 push のコミットは残した branch から `git worktree add <path> <branch>` で戻せる。detached HEAD と実体のない登録は残す。
 
-`ghq-clean.py` は `~/ghq/github.com/<owner>/<repo>` 直下の `.git` directory を clone root として扱い、linked worktree (`.git` file) は既存 `clean-worktree.sh` の管理対象として数を分けて表示する。候補は remote が archived、または最新 local ref commit と GitHub `pushedAt` の新しい方が既定14日以上前の clone。dirty な clone と linked worktree を持つ clone は保護する。`~/.local/share/gh/extensions` の symlink が指す clone も保護する (ローカル開発中の gh extension は binary を repo 内に持つため、clone を消すと extension が起動しなくなる)。gh extension directory を読めない場合は全 clone を `unknown` として削除候補にしない。remote ref から到達できない commit (local-only commit) を持つ clone と upstream の無い branch を持つ clone も既定で保護し、理由に `local_only_commits=N` / `upstreamless_branches=N` を出す。push していない作業を含めて候補にしたい時だけ `--allow-unpushed` を付ける。
+`ghq-clean.ts` は `~/ghq/github.com/<owner>/<repo>` 直下の `.git` directory を clone root として扱い、linked worktree (`.git` file) は既存 `clean-worktree.sh` の管理対象として数を分けて表示する。候補は remote が archived、または最新 local ref commit と GitHub `pushedAt` の新しい方が既定14日以上前の clone。dirty な clone と linked worktree を持つ clone は保護する。`~/.local/share/gh/extensions` の symlink が指す clone も保護する (ローカル開発中の gh extension は binary を repo 内に持つため、clone を消すと extension が起動しなくなる)。gh extension directory を読めない場合は全 clone を `unknown` として削除候補にしない。remote ref から到達できない commit (local-only commit) を持つ clone と upstream の無い branch を持つ clone も既定で保護し、理由に `local_only_commits=N` / `upstreamless_branches=N` を出す。push していない作業を含めて候補にしたい時だけ `--allow-unpushed` を付ける。
 
 remote metadata は最大25 repository slugを1 GraphQL requestにまとめ、owner-onlyの `~/.cache/ghq-clean/metadata.json` に24時間 cache する。失敗時は同じ期間 API を再試行せず、cache が無い/古い/取得失敗なら `unknown` として削除候補にしない。GraphQL の null は deleted と権限不足の private repository を区別できないため、どちらも `unknown` にする。
 
 定期実行は `disk-maintenance.sh` から `--dry-run` を呼ぶだけで、clone を削除しない。手動削除は候補一覧を確認してから対話端末で実行する。
 
 ```sh
-~/dotfiles/scripts/ghq-clean.py --dry-run
-~/dotfiles/scripts/ghq-clean.py --apply
-~/dotfiles/scripts/ghq-clean.py --apply --allow-unpushed
+bun --no-install ~/dotfiles/scripts/ghq-clean.ts --dry-run
+bun --no-install ~/dotfiles/scripts/ghq-clean.ts --apply
+bun --no-install ~/dotfiles/scripts/ghq-clean.ts --apply --allow-unpushed
 ```
 
 `--apply` は確認の前に各候補で `git fetch --prune origin` を実行し、remote で消えた branch の追跡参照を掃除してから local-only commit を数え直す。`fetch.prune` の設定には依存しない。fetch に失敗した clone は候補から外す。dry-run は fetch しないため、古い追跡参照が残る clone を候補に含むことがある。
@@ -846,7 +846,7 @@ gh extension の symlink が dangling になった時の復旧は 4.8。
 
 ## 反映前の来歴検証
 
-Air の `nix run .#switch` は適用の前に `scripts/provenance-verify.py` で `.github/provenance/attestation.json` を検証し、失敗したら何も適用せず終了する。
+Air の `nix run .#switch` は適用の前に `scripts/provenance-verify.ts` で `.github/provenance/attestation.json` を検証し、失敗したら何も適用せず終了する。
 
 - attestation は DSSE で包んだ in-toto Statement v1 (SLSA provenance v1)。署名は `ssh-keygen -Y sign -n hikaevi-provenance` で PAE に対して行う。
 - 署名者は `.github/provenance/allowed_signers` に `namespaces="hikaevi-provenance"` 付きで列挙する。switch は `origin/main` (参照がなければローカルの `main`) から読む。Git 署名鍵と sudo 鍵は載せない。
@@ -875,13 +875,13 @@ CI には署名鍵を置かない。署名は macbook-air の Secretive (Secure 
 Air への適用と Studio での dotfiles の検証 ([ms-a2 は pull-cd で配布](ms-a2-deploy.md))
 
 1. Air と検証する端末の `~/dotfiles` で追跡ファイルの未 commit 変更を退避し、main で `git fetch origin main && git merge --ff-only origin/main` を実行する。各 Mac で `git rev-parse HEAD origin/main` の出力がすべて同じ commit であることを確かめる。
-2. Air: `SSH_AUTH_SOCK=~/Library/Containers/com.maxgoedjen.Secretive.SecretAgent/Data/socket.ssh python3 -I scripts/provenance-attest.py --key ~/.ssh/dotfiles-provenance.pub` を実行する。Touch ID で署名し、来歴は git 管理外の `.github/provenance/attestation.json` に書き出されて、その場で検証される。
+2. Air: `SSH_AUTH_SOCK=~/Library/Containers/com.maxgoedjen.Secretive.SecretAgent/Data/socket.ssh bun --no-install scripts/provenance-attest.ts --key ~/.ssh/dotfiles-provenance.pub` を実行する。Touch ID で署名し、来歴は git 管理外の `.github/provenance/attestation.json` に書き出されて、その場で検証される。
 3. Studio でも同じ dotfiles の commit を検証する場合は、Studio の `~/dotfiles` で次を実行する。転送した来歴は署名を検証してから置き換える。Studio 自体の構成には §1 の独立した flake を使う。
 
    ```bash
    tmp=$(mktemp .github/provenance/incoming.XXXXXX) &&
      ssh macbook-air cat dotfiles/.github/provenance/attestation.json > "$tmp" &&
-     python3 -I scripts/provenance-verify.py --attestation "$tmp" --signers-ref origin/main &&
+     bun --no-install scripts/provenance-verify.ts --attestation "$tmp" --signers-ref origin/main &&
      mv "$tmp" .github/provenance/attestation.json
    ```
 

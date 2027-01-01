@@ -49,8 +49,11 @@ let
   };
 
   agentArgs = socket: [
-    "${pkgs.python3}/bin/python3"
-    "${../../scripts/ssh-agent-start.py}"
+    "${pkgs.bun}/bin/bun"
+    "--no-install"
+    "--no-env-file"
+    "--config=/dev/null"
+    "${../../scripts/ssh-agent-start.ts}"
     socket
     "${pkgs.openssh}/bin/ssh-agent"
   ];

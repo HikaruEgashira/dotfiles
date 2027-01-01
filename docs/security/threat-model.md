@@ -68,4 +68,4 @@ Cloudflare の資格情報は `docs/solutions/secrets/cloudflare-credentials.md`
 
 ![主体・端末・AWS・Cloudflare ごとの権限](policy.png)
 
-`uv run docs/security/policy_diagram.py` で再生成する。
+Graphviz の `dot` を PATH に置き、`bun --no-install docs/security/policy_diagram.ts` で再生成する。

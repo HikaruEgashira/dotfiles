@@ -193,40 +193,38 @@ run_linux() {
 
 # Compliant macOS case (empty RecommendedUpdates) passes and emits no PII or secret keys.
 out=$(T_SHA="$sha" run_darwin --expected-sha "$sha")
-python3 - "$out" "$sha" <<'PY'
-import json, sys
-data = json.loads(sys.argv[1])
-sha = sys.argv[2]
-assert data["ok"] is True, data
-assert "enrolled" not in data
-assert data["expected_sha"] == sha
-assert data["applied_sha"] == sha
-assert data["applied_sha_ok"] is True
-assert data["applied_sha_status"] == "pass"
-assert data["controls"]["disk_encryption"] is True
-assert data["controls"]["disk_encryption_status"] == "pass"
-assert data["controls"]["screen_lock_ok"] is True
-assert data["controls"]["screen_lock_status"] == "pass"
-assert data["controls"]["pending_security_update_days"] == 0
-assert data["controls"]["os_updates_ok"] is True
-assert data["controls"]["os_updates_status"] == "pass"
-assert data["controls"]["firewall_enabled"] is True
-assert data["controls"]["firewall_status"] == "pass"
-raw = sys.argv[1].lower()
-for forbidden in ("email", "hostname", "username", "serial", "token", "secret", "password", "100."):
-    assert forbidden not in raw, f"unexpected field/value: {forbidden}"
-PY
+bun --no-install - "$out" "$sha" <<'JS'
+import assert from "node:assert/strict"
+const data = JSON.parse(process.argv[2])
+const sha = process.argv[3]
+assert(data["ok"] === true, JSON.stringify(data))
+assert(!("enrolled" in data), JSON.stringify(data))
+assert(data["expected_sha"] === sha, JSON.stringify(data))
+assert(data["applied_sha"] === sha, JSON.stringify(data))
+assert(data["applied_sha_ok"] === true, JSON.stringify(data))
+assert(data["applied_sha_status"] === "pass", JSON.stringify(data))
+assert(data["controls"]["disk_encryption"] === true, JSON.stringify(data))
+assert(data["controls"]["disk_encryption_status"] === "pass", JSON.stringify(data))
+assert(data["controls"]["screen_lock_ok"] === true, JSON.stringify(data))
+assert(data["controls"]["screen_lock_status"] === "pass", JSON.stringify(data))
+assert(data["controls"]["pending_security_update_days"] === 0, JSON.stringify(data))
+assert(data["controls"]["os_updates_ok"] === true, JSON.stringify(data))
+assert(data["controls"]["os_updates_status"] === "pass", JSON.stringify(data))
+assert(data["controls"]["firewall_enabled"] === true, JSON.stringify(data))
+assert(data["controls"]["firewall_status"] === "pass", JSON.stringify(data))
+for (const key of ["email", "hostname", "username", "serial", "token", "secret", "password", "100."]) assert(!process.argv[2].toLowerCase().includes(key), key)
+JS
 
 # Compliant macOS case with a recent pending update (<= 14 days) passes with measured age.
 out=$(T_SHA="$sha" T_RU_MODE=recent run_darwin --expected-sha "$sha")
-python3 - "$out" <<'PY'
-import json, sys
-data = json.loads(sys.argv[1])
-assert data["ok"] is True, data
-assert data["controls"]["pending_security_update_days"] == 2, data
-assert data["controls"]["os_updates_ok"] is True
-assert data["controls"]["os_updates_status"] == "pass"
-PY
+bun --no-install - "$out" <<'JS'
+import assert from "node:assert/strict"
+const data = JSON.parse(process.argv[2])
+assert(data["ok"] === true, JSON.stringify(data))
+assert(data["controls"]["pending_security_update_days"] === 2, JSON.stringify(data))
+assert(data["controls"]["os_updates_ok"] === true, JSON.stringify(data))
+assert(data["controls"]["os_updates_status"] === "pass", JSON.stringify(data))
+JS
 
 # Negative: omitted --expected-sha MUST NOT pass arbitrary 40-hex applied_sha.
 set +e
@@ -237,15 +235,15 @@ set -e
   echo "FAIL: omitted --expected-sha should fail" >&2
   exit 1
 }
-python3 - "$out" "$sha" <<'PY'
-import json, sys
-data = json.loads(sys.argv[1])
-assert data["ok"] is False, data
-assert data["expected_sha"] is None
-assert data["applied_sha"] == sys.argv[2]
-assert data["applied_sha_ok"] is False
-assert data["applied_sha_status"] == "unknown"
-PY
+bun --no-install - "$out" "$sha" <<'JS'
+import assert from "node:assert/strict"
+const data = JSON.parse(process.argv[2])
+assert(data["ok"] === false, JSON.stringify(data))
+assert(data["expected_sha"] === null, JSON.stringify(data))
+assert(data["applied_sha"] === process.argv[3], JSON.stringify(data))
+assert(data["applied_sha_ok"] === false, JSON.stringify(data))
+assert(data["applied_sha_status"] === "unknown", JSON.stringify(data))
+JS
 
 # Negative: invalid --expected-sha format exits 2.
 set +e
@@ -267,15 +265,14 @@ for ru_mode in error malformed no-fodd partial-missing-date bad-date; do
     echo "FAIL: expected failure for T_RU_MODE=$ru_mode" >&2
     exit 1
   }
-  python3 - "$out" "$ru_mode" <<'PY'
-import json, sys
-data = json.loads(sys.argv[1])
-mode = sys.argv[2]
-assert data["ok"] is False, (mode, data)
-assert data["controls"]["pending_security_update_days"] is None, (mode, data)
-assert data["controls"]["os_updates_ok"] is False, (mode, data)
-assert data["controls"]["os_updates_status"] == "unknown", (mode, data)
-PY
+  bun --no-install - "$out" "$ru_mode" <<'JS'
+import assert from "node:assert/strict"
+const data = JSON.parse(process.argv[2])
+assert(data["ok"] === false, JSON.stringify(data))
+assert(data["controls"]["pending_security_update_days"] === null, JSON.stringify(data))
+assert(data["controls"]["os_updates_ok"] === false, JSON.stringify(data))
+assert(data["controls"]["os_updates_status"] === "unknown", JSON.stringify(data))
+JS
 done
 
 # Negative: old pending update (> 14 days) fails with measured age.
@@ -284,14 +281,14 @@ out=$(T_SHA="$sha" T_RU_MODE=old run_darwin --expected-sha "$sha")
 rc=$?
 set -e
 [ "$rc" -ne 0 ]
-python3 - "$out" <<'PY'
-import json, sys
-data = json.loads(sys.argv[1])
-assert data["ok"] is False, data
-assert data["controls"]["pending_security_update_days"] == 24, data
-assert data["controls"]["os_updates_ok"] is False
-assert data["controls"]["os_updates_status"] == "fail"
-PY
+bun --no-install - "$out" <<'JS'
+import assert from "node:assert/strict"
+const data = JSON.parse(process.argv[2])
+assert(data["ok"] === false, JSON.stringify(data))
+assert(data["controls"]["pending_security_update_days"] === 24, JSON.stringify(data))
+assert(data["controls"]["os_updates_ok"] === false, JSON.stringify(data))
+assert(data["controls"]["os_updates_status"] === "fail", JSON.stringify(data))
+JS
 
 # Negative: missing/unreadable measurements preserve unknown and fail overall.
 for spec in \
@@ -313,14 +310,14 @@ for spec in \
     echo "FAIL: expected non-zero for $spec" >&2
     exit 1
   }
-  python3 - "$out" "$field" "$expected_val" <<'PY'
-import json, sys
-data = json.loads(sys.argv[1])
-field, expected = sys.argv[2], sys.argv[3]
-assert data["ok"] is False, data
-actual = data.get(field, data["controls"].get(field))
-assert actual == expected, f"{field}: expected {expected}, got {actual} ({data})"
-PY
+  bun --no-install - "$out" "$field" "$expected_val" <<'JS'
+import assert from "node:assert/strict"
+const data = JSON.parse(process.argv[2])
+const [, , , field, expected] = process.argv
+const actual = data[field] ?? data.controls[field]
+assert(data["ok"] === false, JSON.stringify(data))
+assert(actual === expected, JSON.stringify(data))
+JS
 done
 
 # Each individual control failure must return non-zero.
@@ -343,16 +340,16 @@ out=$(T_SHA="$sha" T_LINUX_ROOT=plain run_linux --expected-sha "$sha")
 rc=$?
 set -e
 [ "$rc" -ne 0 ]
-python3 - "$out" <<'PY'
-import json, sys
-data = json.loads(sys.argv[1])
-assert data["os_family"] == "linux"
-assert data["applied_sha_ok"] is True
-assert data["applied_sha_status"] == "pass"
-assert data["controls"]["disk_encryption"] is False, data
-assert data["controls"]["disk_encryption_status"] == "fail", data
-assert data["ok"] is False
-PY
+bun --no-install - "$out" <<'JS'
+import assert from "node:assert/strict"
+const data = JSON.parse(process.argv[2])
+assert(data["os_family"] === "linux", JSON.stringify(data))
+assert(data["applied_sha_ok"] === true, JSON.stringify(data))
+assert(data["applied_sha_status"] === "pass", JSON.stringify(data))
+assert(data["controls"]["disk_encryption"] === false, JSON.stringify(data))
+assert(data["controls"]["disk_encryption_status"] === "fail", JSON.stringify(data))
+assert(data["ok"] === false, JSON.stringify(data))
+JS
 
 # Negative Linux: missing findmnt / lsblk / non-block root MUST keep unknown.
 for lcase in "T_LINUX_ROOT=error" "T_LINUX_ROOT=tmpfs" "T_LINUX_ROOT=crypt T_LINUX_LSBLK=error"; do
@@ -361,13 +358,13 @@ for lcase in "T_LINUX_ROOT=error" "T_LINUX_ROOT=tmpfs" "T_LINUX_ROOT=crypt T_LIN
   rc=$?
   set -e
   [ "$rc" -ne 0 ]
-  python3 - "$out" "$lcase" <<'PY'
-import json, sys
-data = json.loads(sys.argv[1])
-assert data["controls"]["disk_encryption"] is False, (sys.argv[2], data)
-assert data["controls"]["disk_encryption_status"] == "unknown", (sys.argv[2], data)
-assert data["ok"] is False
-PY
+  bun --no-install - "$out" "$lcase" <<'JS'
+import assert from "node:assert/strict"
+const data = JSON.parse(process.argv[2])
+assert(data["controls"]["disk_encryption"] === false, JSON.stringify(data))
+assert(data["controls"]["disk_encryption_status"] === "unknown", JSON.stringify(data))
+assert(data["ok"] === false, JSON.stringify(data))
+JS
 done
 
 # Positive Linux target volume: root backed by crypt passes disk_encryption only when target volume is encrypted.
@@ -376,15 +373,15 @@ out=$(T_SHA="$sha" T_LINUX_ROOT=crypt run_linux --expected-sha "$sha")
 rc=$?
 set -e
 [ "$rc" -ne 0 ]
-python3 - "$out" <<'PY'
-import json, sys
-data = json.loads(sys.argv[1])
-assert data["controls"]["disk_encryption"] is True, data
-assert data["controls"]["disk_encryption_status"] == "pass", data
-assert data["controls"]["screen_lock_status"] == "unknown"
-assert data["controls"]["os_updates_status"] == "unknown"
-assert data["controls"]["firewall_status"] == "unknown"
-assert data["ok"] is False
-PY
+bun --no-install - "$out" <<'JS'
+import assert from "node:assert/strict"
+const data = JSON.parse(process.argv[2])
+assert(data["controls"]["disk_encryption"] === true, JSON.stringify(data))
+assert(data["controls"]["disk_encryption_status"] === "pass", JSON.stringify(data))
+assert(data["controls"]["screen_lock_status"] === "unknown", JSON.stringify(data))
+assert(data["controls"]["os_updates_status"] === "unknown", JSON.stringify(data))
+assert(data["controls"]["firewall_status"] === "unknown", JSON.stringify(data))
+assert(data["ok"] === false, JSON.stringify(data))
+JS
 
 echo "org-baseline-check: ok"

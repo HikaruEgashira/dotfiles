@@ -23,11 +23,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.5"
       - name: Guard the provenance ledgers
         run: |
-          python3 tests/pi-npm-provenance.py
-          python3 tests/aqua-provenance-ledger.py
-          python3 tests/fetchurl-provenance.py
+          bun --no-install tests/pi-npm-provenance.ts
+          bun --no-install tests/aqua-provenance-ledger.ts
+          bun --no-install tests/fetchurl-provenance.ts
   # 名前を分ける。PR で skip された job が必須の `validate` を満たさないようにするため。
   full:
     if: github.event_name != 'pull_request'
@@ -38,6 +41,9 @@ jobs:
         timeout-minutes: 5
         with:
           persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.5"
       - name: Install Nix
         uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
         timeout-minutes: 5
@@ -74,34 +80,36 @@ jobs:
         timeout-minutes: 10
         env:
           GH_TOKEN: ${{ github.token }}
-        run: nix shell --inputs-from . nixpkgs#gh nixpkgs#gnupg nixpkgs#jq nixpkgs#curl nixpkgs#coreutils nixpkgs#python3 --command bash scripts/aqua-provenance.sh
+        run: nix shell --inputs-from . nixpkgs#gh nixpkgs#gnupg nixpkgs#jq nixpkgs#curl nixpkgs#coreutils nixpkgs#bun --command bash scripts/aqua-provenance.sh
       - name: Verify pi npm extension signatures
         timeout-minutes: 10
         working-directory: modules/programs/harness/pi-npm
         run: npm ci --ignore-scripts && npm audit signatures
-      # 互いに独立な Python の検査を並べる。
+      # 互いに独立な Bun の検査を並べる。
       - parallel:
           - name: Guard pi npm pins and provenance ledger
-            run: python3 tests/pi-npm-provenance.py
+            run: bun --no-install tests/pi-npm-provenance.ts
           - name: Guard Aqua provenance ledger
-            run: python3 tests/aqua-provenance-ledger.py
+            run: bun --no-install tests/aqua-provenance-ledger.ts
           - name: Guard fetchurl provenance ledger
-            run: python3 tests/fetchurl-provenance.py
+            run: bun --no-install tests/fetchurl-provenance.ts
+      - name: Test OSV conversion
+        run: bun --no-install tests/osv-to-cyclonedx.ts
       - name: Test encrypted Store unlock
         timeout-minutes: 5
-        run: nix shell --inputs-from . nixpkgs#python3 --command python3 tests/nix-store.py
+        run: nix shell --inputs-from . nixpkgs#bun --command bun --no-install tests/nix-store.ts
       - name: Test ghq clone retention safety
         timeout-minutes: 5
-        run: nix shell --inputs-from . nixpkgs#python3 --command python3 tests/ghq-clean.py
+        run: nix shell --inputs-from . nixpkgs#bun --command bun --no-install tests/ghq-clean.ts
       - name: Test ssh-agent socket recovery
         timeout-minutes: 5
-        run: nix shell --inputs-from . nixpkgs#python3 nixpkgs#openssh --command python3 tests/ssh-agent-start.py
+        run: nix shell --inputs-from . nixpkgs#bun nixpkgs#openssh --command bun --no-install tests/ssh-agent-start.ts
       - name: Test provenance gate
         timeout-minutes: 5
-        run: nix shell --inputs-from . nixpkgs#python3 nixpkgs#openssh nixpkgs#git --command python3 -I tests/provenance-verify.py
+        run: nix shell --inputs-from . nixpkgs#bun nixpkgs#openssh nixpkgs#git --command bun --no-install tests/provenance-verify.ts
       - name: Test locked worktree retention
         timeout-minutes: 5
-        run: nix shell --inputs-from . nixpkgs#python3 --command python3 tests/clean-worktree.py
+        run: nix shell --inputs-from . nixpkgs#bun --command bun --no-install tests/clean-worktree.ts
       - name: Test Pi skill discovery audit
         timeout-minutes: 5
         run: nix build --no-link --print-build-logs '.#checks.x86_64-linux.skills-audit'

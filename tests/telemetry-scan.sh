@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# usage: telemetry-scan.sh [<python3> <telemetry-scan.py> <telemetry-ledger.json>]
+# usage: telemetry-scan.sh [<bun> <telemetry-scan.ts> <telemetry-ledger.json>]
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
-py=${1:-python3} scan=${2:-$root/scripts/telemetry-scan.py} ledger=${3:-$root/lib/telemetry-ledger.json}
+runtime=${1:-bun} scan=${2:-$root/scripts/telemetry-scan.ts} ledger=${3:-$root/lib/telemetry-ledger.json}
 work=$(mktemp -d)
 export XDG_CACHE_HOME="$work/cache"
 mkdir -p "$work/bin"
@@ -15,7 +15,7 @@ fixture="$work/bin/newtool"
 chmod +x "$fixture"
 
 echo '{"tools":{}}' >"$work/empty.json"
-if "$py" -I "$scan" "$work/empty.json" "$work/bin" 2>"$work/err"; then
+if "$runtime" --no-install "$scan" "$work/empty.json" "$work/bin" 2>"$work/err"; then
   echo "FAIL: an unclassified tool passed" >&2
   exit 1
 fi
@@ -27,28 +27,20 @@ if grep -q 'docs.sentry.io' "$work/err"; then
   exit 1
 fi
 
-"$py" -I "$scan" "$work/empty.json" --warn "$work/bin" 2>/dev/null
+"$runtime" --no-install "$scan" "$work/empty.json" --warn "$work/bin" 2>/dev/null
 
 echo '{"tools":{"newtool":{"status":"none","via":"fixture"}}}' >"$work/known.json"
-"$py" -I "$scan" "$work/known.json" "$work/bin" >/dev/null
+"$runtime" --no-install "$scan" "$work/known.json" "$work/bin" >/dev/null
 
 # 台帳の形: status は 3 値、blocked は遮断先を持つ (他 entry 参照なら via で明示)、domain は hostname
-"$py" -I - "$ledger" <<'PY'
-import json, re, sys
-tools = json.load(open(sys.argv[1]))["tools"]
-host = re.compile(r"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$")
-bad = []
-for name, t in tools.items():
-    if t.get("status") not in ("disabled", "blocked", "none"):
-        bad.append(f"{name}: status")
-    if not t.get("via"):
-        bad.append(f"{name}: via")
-    for d in t.get("domains", []):
-        if not host.match(d):
-            bad.append(f"{name}: domain {d}")
-    if t.get("status") == "blocked" and not t.get("domains") and "covered by" not in t.get("via", ""):
-        bad.append(f"{name}: blocked without domains")
-if bad:
-    sys.exit("ledger: " + ", ".join(bad))
-PY
+"$runtime" --no-install - "$ledger" <<'JS'
+import assert from "node:assert/strict"
+const {tools}=await Bun.file(process.argv[2]).json()
+const host=/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/
+for(const [name,t] of Object.entries(tools)){
+  assert(["disabled","blocked","none"].includes(t.status) && t.via,name)
+  for(const d of t.domains??[]) assert.match(d,host,name)
+  if(t.status==="blocked") assert(t.domains?.length || t.via.includes("covered by"),name)
+}
+JS
 echo "telemetry-scan: ok"

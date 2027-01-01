@@ -3,7 +3,7 @@
 set -euo pipefail
 
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-broker="$root/modules/programs/aws/broker.py"
+broker="$root/modules/programs/aws/broker.ts"
 aws_nix="$root/modules/programs/aws.nix"
 
 # read 系 profile は sandbox が届く broker、特権 profile は sandbox が届かない別 socket の broker だけが返す
@@ -35,11 +35,6 @@ fi
 
 printf '%s\n' 'ok: aws profiles delegate credentials to the broker without recursing'
 
-command -v python3 >/dev/null || {
-  printf '%s\n' 'skip: python3 not available for broker runtime test'
-  exit 0
-}
-
 tmp=$(mktemp -d)
 trap 'kill "$agent_pid" 2>/dev/null || true; rm -rf "$tmp"' EXIT
 sock="$tmp/run/agent.sock"
@@ -55,7 +50,7 @@ esac
 EOF
 chmod +x "$fake_aws"
 
-python3 "$broker" --socket "$sock" agent --aws "$fake_aws" --allow good --allow broken >"$tmp/agent.log" 2>&1 &
+bun --no-install "$broker" --socket "$sock" agent --aws "$fake_aws" --allow good --allow broken >"$tmp/agent.log" 2>&1 &
 agent_pid=$!
 for _ in $(seq 1 50); do
   [ -S "$sock" ] && break
@@ -66,29 +61,29 @@ done
   exit 1
 }
 
-perm=$(python3 -c 'import os,sys; print(oct(os.stat(sys.argv[1]).st_mode & 0o777))' "$sock")
+perm=$(bun --no-install -e 'console.log("0o"+(require("node:fs").statSync(process.argv[1]).mode & 0o777).toString(8))' "$sock")
 [ "$perm" = "0o600" ]
-perm=$(python3 -c 'import os,sys; print(oct(os.stat(sys.argv[1]).st_mode & 0o777))' "$tmp/run")
+perm=$(bun --no-install -e 'console.log("0o"+(require("node:fs").statSync(process.argv[1]).mode & 0o777).toString(8))' "$tmp/run")
 [ "$perm" = "0o700" ]
 
-out=$(python3 "$broker" --socket "$sock" client good)
+out=$(bun --no-install "$broker" --socket "$sock" client good)
 [ "$out" = '{"Version":1,"AccessKeyId":"AKIAFAKE","SecretAccessKey":"x","SessionToken":"y","Expiration":"2099-01-01T00:00:00Z"}' ]
 
-if out=$(python3 "$broker" --socket "$sock" client unknown 2>"$tmp/err"); then
+if out=$(bun --no-install "$broker" --socket "$sock" client unknown 2>"$tmp/err"); then
   printf '%s\n' 'FAIL: unknown profile was served' >&2
   exit 1
 fi
 [ -z "$out" ]
 grep -Fq 'profile not allowed' "$tmp/err"
 
-if out=$(python3 "$broker" --socket "$sock" client broken 2>"$tmp/err"); then
+if out=$(bun --no-install "$broker" --socket "$sock" client broken 2>"$tmp/err"); then
   printf '%s\n' 'FAIL: aws failure was reported as success' >&2
   exit 1
 fi
 [ -z "$out" ]
 grep -Fq 'Error loading SSO Token' "$tmp/err"
 
-if python3 "$broker" --socket "$tmp/missing.sock" client good 2>"$tmp/err"; then
+if bun --no-install "$broker" --socket "$tmp/missing.sock" client good 2>"$tmp/err"; then
   printf '%s\n' 'FAIL: client succeeded without a broker' >&2
   exit 1
 fi

@@ -1,3 +1,3 @@
 #!/usr/bin/env bash
 set -euo pipefail
-python3 tests/sca-npm-ci.py
+bun --no-install tests/sca-npm-ci.ts

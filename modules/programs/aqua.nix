@@ -29,15 +29,17 @@ in
       SAKANA_DISABLE_AUTOUPDATE = "1";
       FLY_NO_UPDATE_CHECK = "1";
     };
-    activation.installAquaLinks = lib.hm.dag.entryBetween [ "writeBoundary" ] [ "setupLaunchAgents" ] ''
-      AQUA_GLOBAL_CONFIG=${lib.escapeShellArg aquaConfig} \
-      AQUA_POLICY_CONFIG=${lib.escapeShellArg aquaPolicy} \
-      AQUA_ROOT_DIR=${lib.escapeShellArg aquaRoot} \
-      AQUA_ENFORCE_CHECKSUM=true \
-      AQUA_ENFORCE_REQUIRE_CHECKSUM=true \
-        run ${pkgs.aqua}/bin/aqua install --only-link --all
-      # `install --only-link` は pin から外した package の link を消さない。PATH で ~/.local/bin より前に残ると自己更新版を隠す
-      run rm -f ${lib.escapeShellArg "${aquaRoot}/bin/claude"}
-    '';
+    activation.installAquaLinks =
+      lib.hm.dag.entryBetween [ "setupLaunchAgents" ] [ "linkGeneration" ]
+        ''
+          AQUA_GLOBAL_CONFIG=${lib.escapeShellArg aquaConfig} \
+          AQUA_POLICY_CONFIG=${lib.escapeShellArg aquaPolicy} \
+          AQUA_ROOT_DIR=${lib.escapeShellArg aquaRoot} \
+          AQUA_ENFORCE_CHECKSUM=true \
+          AQUA_ENFORCE_REQUIRE_CHECKSUM=true \
+            run ${pkgs.aqua}/bin/aqua install --only-link --all
+          # `install --only-link` は pin から外した package の link を消さない。PATH で ~/.local/bin より前に残ると自己更新版を隠す
+          run rm -f ${lib.escapeShellArg "${aquaRoot}/bin/claude"}
+        '';
   };
 }

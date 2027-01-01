@@ -4,5 +4,5 @@ result-*
 docs/ideation/
 __pycache__/
 
-# switch 前に owner が手元で生成する来歴 (scripts/provenance-attest.py)
+# switch 前に owner が手元で生成する来歴 (scripts/provenance-attest.ts)
 /.github/provenance/attestation.json

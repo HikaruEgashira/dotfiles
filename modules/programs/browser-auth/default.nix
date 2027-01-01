@@ -12,7 +12,6 @@ let
   approverUrl = "https://${cfg.approverHost}.${cfg.tailnet}:${toString cfg.port}";
   socketPath = "${stateDir}/approver.sock";
   aquaBin = "${config.xdg.dataHome}/aquaproj-aqua/bin";
-  python = pkgs.python3.withPackages (ps: [ ps.cryptography ]);
   secretsDir = "${home}/.config/secrets";
 
   unlock = pkgs.writeShellScript "browser-auth-unlock" ''
@@ -97,9 +96,11 @@ in
           config = {
             Label = "dev.egahika.browser-auth-approver";
             ProgramArguments = [
-              "${python}/bin/python3"
-              "-I"
-              "${./approver.py}"
+              "${pkgs.bun}/bin/bun"
+              "--no-install"
+              "--no-env-file"
+              "--config=/dev/null"
+              "${./approver.ts}"
               "--socket"
               socketPath
               "--base-url"
