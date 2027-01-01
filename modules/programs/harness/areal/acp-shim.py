@@ -3,9 +3,11 @@
 
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 
 VALID_ENV_NAME = set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_")
@@ -113,7 +115,21 @@ def main() -> int:
         return 2
 
     areal_bin = sys.argv[1]
-    areal_args = sys.argv[2:]
+    areal_args = list(sys.argv[2:])
+    temp_data_dir: str | None = None
+    # Isolate each ACP process's state dir so concurrent/sequential T3 Code threads in the
+    # same workspace do not hit AReaL's shared-Host deployment conflict on per-thread MCP endpoints.
+    has_data_dir = any(arg == "--data-dir" or arg.startswith("--data-dir=") for arg in areal_args)
+    if not has_data_dir:
+        base_dir = os.path.join(
+            os.environ.get("AREAL_HARNESS_HOME") or os.path.join(os.path.expanduser("~"), ".areal"),
+            "t3-sessions",
+        )
+        os.makedirs(base_dir, mode=0o700, exist_ok=True)
+        temp_data_dir = tempfile.mkdtemp(prefix="run-", dir=base_dir)
+        os.chmod(temp_data_dir, 0o700)
+        areal_args = ["--data-dir", temp_data_dir, *areal_args]
+
     proc = subprocess.Popen(
         [areal_bin, "acp", *areal_args],
         stdin=subprocess.PIPE,
@@ -161,7 +177,10 @@ def main() -> int:
             pass
 
     out_thread.join(timeout=5)
-    return proc.wait()
+    rc = proc.wait()
+    if temp_data_dir is not None:
+        shutil.rmtree(temp_data_dir, ignore_errors=True)
+    return rc
 
 
 if __name__ == "__main__":
