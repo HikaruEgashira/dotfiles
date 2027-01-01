@@ -73,7 +73,7 @@ in
     (lib.mkIf cfg.enable {
       # AReaL refuses to write config.toml through a symlink, so merge into a regular file.
       home.activation.arealConfig = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-        $DRY_RUN_CMD ${pkgs.python3}/bin/python3 -I ${./areal/merge-config.py} \
+        $DRY_RUN_CMD ${pkgs.bun}/bin/bun --no-install ${./areal/merge-config.ts} \
           "$HOME/.areal/config.toml" \
           ${lib.escapeShellArg omlxPayload}
       '';

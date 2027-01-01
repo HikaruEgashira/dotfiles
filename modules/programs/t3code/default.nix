@@ -55,7 +55,7 @@ in
       '';
 
       t3codeProviders = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-        $DRY_RUN_CMD ${pkgs.python3}/bin/python3 -I ${./merge-settings.py} \
+        $DRY_RUN_CMD ${pkgs.bun}/bin/bun --no-install ${./merge-settings.ts} \
           "$HOME/.t3/userdata/settings.json" \
           ${lib.escapeShellArg arealPayload}
       '';
