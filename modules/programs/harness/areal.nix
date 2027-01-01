@@ -59,6 +59,17 @@ in
         source = ./AGENTS.md;
       }
     ])
+    {
+      home.file.".local/bin/areal-acp" = {
+        executable = true;
+        text = ''
+          #!${pkgs.runtimeShell}
+          set -eu
+          exec ${pkgs.python3}/bin/python3 -I ${./areal/acp-shim.py} \
+            ${lib.escapeShellArg "${config.xdg.dataHome}/aquaproj-aqua/bin/areal"} "$@"
+        '';
+      };
+    }
     (lib.mkIf cfg.enable {
       # AReaL refuses to write config.toml through a symlink, so merge into a regular file.
       home.activation.arealConfig = lib.hm.dag.entryAfter [ "writeBoundary" ] ''

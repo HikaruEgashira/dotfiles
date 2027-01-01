@@ -9,9 +9,8 @@ let
   arealPayload = builtins.toJSON {
     instanceId = "acpRegistry_areal";
     displayName = "AReaL";
-    commandPath = "${config.xdg.dataHome}/aquaproj-aqua/bin/areal";
+    commandPath = "${config.home.homeDirectory}/.local/bin/areal-acp";
     commandArgs = [
-      "acp"
       "--append-system-prompt-file"
       "${config.xdg.configHome}/areal/AGENTS.md"
     ];
