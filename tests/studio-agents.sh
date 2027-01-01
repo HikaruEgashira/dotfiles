@@ -67,5 +67,11 @@ for name in studio-t3-login studio-tail-monitor artifact-purge; do
     exit 1
   }
 done
-[ "$(nix eval --json "$root#homeConfigurations.hikae.config.launchd.agents" --apply 'a: a ? omlx || a ? studio-tail-monitor')" = false ]
+[ "$(nix eval --json "$root#homeConfigurations.hikae.config.launchd.agents" --apply 'a: a ? omlx || a ? studio-tail-monitor || a ? versailles-index')" = false ]
+nix eval --json "$root#$agents.versailles-index.config" |
+  jq -e '.Label == "dev.egahika.versailles-index" and .Umask == 63 and .KeepAlive and .RunAtLoad and
+    (.ProgramArguments | length == 5 and (.[0] | test("^/nix/store/.+/bin/python3$")) and
+      .[1:3] == ["-I", "-B"] and (.[3] | test("^/nix/store/.+-versailles-index.py$")) and
+      (.[4] | test("^/nix/store/.+/bin/ffmpeg$")))' >/dev/null
+nix shell --inputs-from "$root" nixpkgs#python3 nixpkgs#ffmpeg --command python3 -IB "$root/tests/versailles-index.py" --live-sockets
 echo 'ok: studio agents run from the store and classify observations'

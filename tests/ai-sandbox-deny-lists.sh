@@ -42,6 +42,7 @@ secrets=(
   .config/.wrangler/config
   .local/state/claude-otel/token
   .local/state/browser-auth
+  .local/state/versailles-index
   .cache/hikaevi
 )
 for path in "${secrets[@]}"; do
