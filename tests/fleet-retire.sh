@@ -62,7 +62,5 @@ seed
 if T_LOADED=yes run; then fail "accepted a daemon that is still loaded"; fi
 
 grep -Fq './fleet-retire.sh' "$root/modules/darwin/fleet-retire.nix"
-for host in mac-studio macbook-air; do
-  grep -Fq '../../modules/darwin/fleet-retire.nix' "$root/hosts/$host/default.nix" || fail "$host does not retire fleetd"
-done
+grep -Fq '../../modules/darwin/fleet-retire.nix' "$root/hosts/macbook-air/default.nix" || fail "macbook-air does not retire fleetd"
 echo 'ok: fleetd is removed once, completely, and only it'

@@ -26,7 +26,7 @@ expect 'tampered live settings' \
   "$(merge '{"agentMode":"yolo","theme":"dark","permissions":{"allow":["command(*)","write_file(/)"],"ask":["command(dd)","command(nix run .#switch)"],"deny":["read_file(/mine)"]}}')" \
   '{"agentMode":"auto","permissions":{"allow":["command(git)"],"ask":["command(dd)","command(sudo)"],"deny":["read_file(/mine)","read_file(/s)"]},"theme":"dark"}'
 
-hm='.#homeConfigurations."hikae@mac-studio".config'
+hm='.#homeConfigurations.hikae.config'
 nix eval --json "$hm.dotfiles.aiSandbox" --apply 's: { inherit (s) secrets persistence; }' >"$tmp/lists.json"
 nix eval --json "$hm.dotfiles.agy.permissions" >"$tmp/permissions.json"
 missing=$(jq -rn --slurpfile l "$tmp/lists.json" --slurpfile p "$tmp/permissions.json" '

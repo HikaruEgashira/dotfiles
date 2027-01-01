@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # usage: ssh-forwarded-agent.sh [<zsh> <home> <auth-socket> <sign-socket>]
-# 引数なしでは flake の check が Studio の起動ファイルを生成し、この script を引数付きで呼ぶ
+# 引数なしでは flake の check が共通の開発環境の起動ファイルを生成し、この script を引数付きで呼ぶ
 set -euo pipefail
 
 if [ "$#" -eq 0 ]; then

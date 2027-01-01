@@ -31,7 +31,6 @@
     ./modules/programs/herdr.nix
     ./modules/programs/harness/hermes.nix
 
-    ./modules/programs/dotfiles-sync.nix
     ./modules/programs/artex.nix
     ./modules/programs/gypxy.nix
     ./modules/programs/clean-worktree.nix
