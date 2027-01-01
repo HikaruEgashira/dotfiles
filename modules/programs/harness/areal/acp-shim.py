@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""JSON-RPC stdio shim for `areal acp` that isolates colliding per-server MCP env vars."""
+"""JSON-RPC stdio shim for `areal acp`:
+1. Isolates colliding per-server stdio MCP env vars via `/usr/bin/env`.
+2. Isolates per-process `--data-dir` to avoid shared-Host MCP deployment conflicts.
+3. Auto-continues transient `server_error` streaming failures (e.g. local model invalid_tool_call).
+"""
 
 import json
 import os
@@ -11,6 +15,8 @@ import tempfile
 import threading
 
 VALID_ENV_NAME = set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_")
+MAX_STREAM_RETRIES = 2
+CONTINUE_TEXT = "Continue from where you left off. Your previous tool call failed due to a transient streaming error."
 
 
 def env_pairs(raw_env: object) -> list[tuple[str, str]]:
@@ -109,6 +115,98 @@ def transform_message(line: bytes) -> bytes:
     return line
 
 
+def is_retryable_stream_error(msg: dict) -> bool:
+    err = msg.get("error")
+    if not isinstance(err, dict):
+        return False
+    text = err.get("message")
+    if not isinstance(text, str):
+        return False
+    return "model reported a streaming error" in text and "server_error" in text
+
+
+class PromptRetryTracker:
+    def __init__(self, max_retries: int = MAX_STREAM_RETRIES) -> None:
+        self.max_retries = max_retries
+        self._lock = threading.Lock()
+        # Maps current in-flight RPC id -> {"orig_id": ..., "session_id": ..., "retries": int, "cancelled": bool}
+        self._inflight: dict[str, dict] = {}
+        self._seq = 0
+
+    @staticmethod
+    def _id_key(rpc_id: object) -> str:
+        return json.dumps(rpc_id, sort_keys=True)
+
+    def observe_client_message(self, line: bytes) -> None:
+        try:
+            msg = json.loads(line.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return
+        if not isinstance(msg, dict):
+            return
+        method = msg.get("method")
+        params = msg.get("params")
+        if method == "session/prompt" and "id" in msg and isinstance(params, dict):
+            session_id = params.get("sessionId")
+            if isinstance(session_id, str) and session_id:
+                with self._lock:
+                    self._inflight[self._id_key(msg["id"])] = {
+                        "orig_id": msg["id"],
+                        "session_id": session_id,
+                        "retries": 0,
+                        "cancelled": False,
+                    }
+        elif method == "session/cancel" and isinstance(params, dict):
+            session_id = params.get("sessionId")
+            if isinstance(session_id, str):
+                with self._lock:
+                    for state in self._inflight.values():
+                        if state["session_id"] == session_id:
+                            state["cancelled"] = True
+
+    def handle_server_line(self, line: bytes) -> tuple[bytes | None, bytes | None]:
+        """Returns (line_for_client, synthetic_request_for_server)."""
+        try:
+            msg = json.loads(line.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return line, None
+        if not isinstance(msg, dict) or "id" not in msg or "method" in msg:
+            return line, None
+
+        key = self._id_key(msg["id"])
+        with self._lock:
+            state = self._inflight.pop(key, None)
+            if state is None:
+                return line, None
+
+            if (
+                not state["cancelled"]
+                and state["retries"] < self.max_retries
+                and is_retryable_stream_error(msg)
+            ):
+                state["retries"] += 1
+                self._seq += 1
+                retry_id = f"__areal_shim_retry_{self._seq}"
+                self._inflight[self._id_key(retry_id)] = state
+                retry_req = {
+                    "jsonrpc": "2.0",
+                    "id": retry_id,
+                    "method": "session/prompt",
+                    "params": {
+                        "sessionId": state["session_id"],
+                        "prompt": [{"type": "text", "text": CONTINUE_TEXT}],
+                    },
+                }
+                return None, (json.dumps(retry_req, separators=(",", ":")) + "\n").encode("utf-8")
+
+            if msg["id"] != state["orig_id"]:
+                rewritten = dict(msg)
+                rewritten["id"] = state["orig_id"]
+                return (json.dumps(rewritten, separators=(",", ":")) + "\n").encode("utf-8"), None
+
+        return line, None
+
+
 def main() -> int:
     if len(sys.argv) < 2:
         print("usage: acp-shim.py <areal-bin> [args...]", file=sys.stderr)
@@ -117,8 +215,6 @@ def main() -> int:
     areal_bin = sys.argv[1]
     areal_args = list(sys.argv[2:])
     temp_data_dir: str | None = None
-    # Isolate each ACP process's state dir so concurrent/sequential T3 Code threads in the
-    # same workspace do not hit AReaL's shared-Host deployment conflict on per-thread MCP endpoints.
     has_data_dir = any(arg == "--data-dir" or arg.startswith("--data-dir=") for arg in areal_args)
     if not has_data_dir:
         base_dir = os.path.join(
@@ -137,6 +233,14 @@ def main() -> int:
         stderr=sys.stderr,
         bufsize=0,
     )
+    stdin_lock = threading.Lock()
+    tracker = PromptRetryTracker()
+
+    def write_server(data: bytes) -> None:
+        assert proc.stdin is not None
+        with stdin_lock:
+            proc.stdin.write(data)
+            proc.stdin.flush()
 
     def forward_signal(signum, _frame):
         if proc.poll() is None:
@@ -152,8 +256,12 @@ def main() -> int:
                 line = proc.stdout.readline()
                 if not line:
                     break
-                sys.stdout.buffer.write(line)
-                sys.stdout.buffer.flush()
+                client_line, retry_req = tracker.handle_server_line(line)
+                if retry_req is not None:
+                    write_server(retry_req)
+                if client_line is not None:
+                    sys.stdout.buffer.write(client_line)
+                    sys.stdout.buffer.flush()
         except BrokenPipeError:
             pass
 
@@ -166,15 +274,17 @@ def main() -> int:
             line = sys.stdin.buffer.readline()
             if not line:
                 break
-            proc.stdin.write(transform_message(line))
-            proc.stdin.flush()
+            transformed = transform_message(line)
+            tracker.observe_client_message(transformed)
+            write_server(transformed)
     except BrokenPipeError:
         pass
     finally:
-        try:
-            proc.stdin.close()
-        except OSError:
-            pass
+        with stdin_lock:
+            try:
+                proc.stdin.close()
+            except OSError:
+                pass
 
     out_thread.join(timeout=5)
     rc = proc.wait()
