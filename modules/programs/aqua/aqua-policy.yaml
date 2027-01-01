@@ -27,3 +27,5 @@ packages:
     registry: local
   - name: superfly/flyctl
     registry: local
+  - name: areal-project/AReaL-Harness
+    registry: local
