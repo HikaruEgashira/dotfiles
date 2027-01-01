@@ -73,6 +73,7 @@ let
     (builtins.dirOf config.dotfiles.aws.adminSocket)
     # browser-auth の承認監査ログ。要求 id やアカウント名を読ませない
     "${home}/.local/state/browser-auth"
+    "${home}/.local/state/versailles-index"
     # hikaevi の scripts/local-token.ts が置く App の installation token (threat-model F8)
     "${home}/.cache/hikaevi"
   ];

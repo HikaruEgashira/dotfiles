@@ -51,6 +51,24 @@ in
       };
     };
 
+    versailles-index = {
+      enable = true;
+      config = {
+        Label = "dev.egahika.versailles-index";
+        ProcessType = "Background";
+        ProgramArguments = [
+          "${pkgs.python3}/bin/python3"
+          "-I"
+          "-B"
+          "${./versailles-index.py}"
+          "${pkgs.ffmpeg}/bin/ffmpeg"
+        ];
+        RunAtLoad = true;
+        KeepAlive = true;
+        Umask = 63;
+      };
+    };
+
     studio-t3-login = {
       enable = true;
       config = {

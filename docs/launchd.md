@@ -40,6 +40,7 @@ nix run ~/dotfiles#launchd-audit                        # 野良 agent の検知
 | `dev.egahika.nuphy-snap`              | home-manager (`modules/programs/nuphy-kvm.nix`)            | 常駐             | Caps レイヤのパッド/ヒント hotkey。Accessibility 許可が必要                                                                                                                                                                     |
 | `dev.egahika.artifact-purge`          | home-manager (`modules/programs/studio-agents`)            | 1 時間毎 + login | Mac Studio のみ。hikaevi-personal の Actions artifact のうち、run の中だけで使うものを 1 時間後に消す                                                                                                                           |
 | `dev.egahika.omlx`                    | home-manager (`modules/programs/studio-agents`)            | 常駐             | Mac Studio のみ。`~/Applications/oMLX.app` の推論 server を `127.0.0.1:18372` で動かす。`ds4f-mac` の `omlx-patched` があればそれを使う。`/v1` だけを `tailscale serve :18372` で tailnet に中継 (MacBook Air の Versailles 用) |
+| `dev.egahika.versailles-index`        | home-manager (`modules/programs/studio-agents`)            | 常駐             | Mac Studio のみ。署名付きの Index 01 の録音を `127.0.0.1:18401` で受け、oMLX で文字起こしして Versailles に渡す                                                                                                                 |
 | `dev.egahika.studio-t3-login`         | home-manager (`modules/programs/studio-agents`)            | login            | Mac Studio のみ。login の 90 秒後、署名を検証した T3 Code が動いていなければ起動                                                                                                                                                |
 | `dev.egahika.studio-tail-monitor`     | home-manager (`modules/programs/studio-agents`)            | 1 分毎 + login   | Mac Studio のみ。T3 Code・tailscaled・休止設定の観測を `~/Library/Application Support/` に記録                                                                                                                                  |
 | `com.claude.caffeinate`               | home-manager (`modules/programs/harness/claude.nix`)       | 常駐             | claude 実行中だけ sleep 抑止                                                                                                                                                                                                    |
@@ -78,6 +79,38 @@ GUI アプリが登録する background item は次のとおり（app 側が管�
 | `com.t3tools.t3code.ShipIt`                       | T3 Code updater                              |
 | `now.typeless.desktop.ShipIt`                     | Typeless updater                             |
 | `com.ollama.ollama`                               | Ollama.app の更新機能 (Squirrel)。Mac Studio |
+
+### Mac Studio で Index 01 の録音を受け取る
+
+[Webhook v1](https://developer.repebble.com/index-01/webhooks/) の音声をローカルで処理する。Mac Studio 用の Home Manager 構成が `dev.egahika.versailles-index` を起動する。HTTPS の終端と VPN のアクセス制御はこのジョブの外で行う。転送先は `http://127.0.0.1:18401/index-01`。経路から prefix を取り除くプロキシ用に `POST /` も受ける。`Tailscale-Funnel-Request` を含むリクエストは拒否する。ヘッダーがないことだけでは VPN の利用を証明できないため、公開経路は設けない。
+
+1. 受信サービスが初回起動で `~/.local/state/versailles-index/` (0700) と `signing-secret` (0600、乱数 32 バイトの 16 進表記) を生成する。その後で Mac Studio の Versailles を起動または再起動すると `inbox.sock` ができる。VPN 内の HTTPS 経路を設定後、Mac のターミナルで `swift ~/dotfiles/scripts/versailles-index-pair.swift 'https://<node>.<tailnet>.ts.net/index-01'` の URL を実際の接続先に置き換えて実行する。URL と署名鍵の QR コードが 90 秒間表示される。画面共有に注意し、スマートフォンのカメラでそれぞれを読み取る。鍵を交換した場合はジョブを再起動して端末の設定を更新する。
+2. スマートフォンを VPN に接続し、Pebble アプリの Index 01 Settings → Webhook で対象ジェスチャーを選ぶ。VPN 内の HTTPS URL を入力し、**Recording only**、**Send as JSON オフ**、**Sign requests オン**、**Include location オフ** に設定する。署名鍵を設定し、両方のジェスチャーを使う場合はそれぞれに保存する。
+3. **Send test event** で 204 を確認する。署名済みのテスト本文には `test=true` と `Index webhook test event` が入る。テストでは認証と形式だけを確認し、推論、Versailles への送信、受領記録の作成は行わない。
+4. 短い日本語の音声を録音する。**Recent runs** で 204 を確認し、Versailles のメニュー「Index 01 の下書きを開く（1件）…」で内容を確認する。下書きはメモリに最大 16 件あり、アプリの終了時に消える。指示の実行は入力欄で Return を押したときに始まる。**Both** も録音だけを処理する。**Transcription only** は 422 を返す。端末側の文字起こし、位置情報、ファイル名は転送しない。
+
+`Content-Length` 付きの multipart を受け取る。署名は送信時刻、配信 ID、ジェスチャー、テスト区分、未加工の本文から再計算し、送信時刻の前後 300 秒を許容する。`client=ring` とミリ秒単位の 13 桁の `recordedAt` を検査する。録音から送信までの待ち時間は期限に含めない。
+
+- 同時接続は 6、同時変換・推論は 2。本文は 8 MiB + 256 KiB、音声は 8 MiB、パート数は 16 まで。読み取りは 15 秒まで。
+- ffmpeg の入力はシーク可能な匿名ファイルで、M4A の AAC のみをデコードする。16 kHz・モノラル・16 bit PCM の WAV を生成し、300 秒相当を超えるものと、全サンプルの絶対値が 16 以下のものを拒否する。変換は 15 秒まで。
+- oMLX の `http://127.0.0.1:18372/v1/audio/transcriptions` に `model=whisper-turbo`、`language=ja`、`response_format=json` で送る。応答は 128 KiB、推論は 45 秒まで。空白だけの文字列は送らない。
+- `inbox.sock` に UTF-8 の JSON で `id` (配信 ID の UTF-8 バイト列の SHA-256、小文字の 16 進表記) と `text` (最大 16,384 バイト) だけを 1 行で送る。区切りは LF、応答期限は 3 秒。`ok` または `duplicate` と LF を受けた後にだけ `accepted.sqlite3` にハッシュと受領秒を保存する。起動時と新しい受領時に 30 日を過ぎた記録を整理する。受領済みの再送には推論せずに 204 を返す。応答喪失時の再送でも同じ ID を使う。
+- 401 は署名鍵と端末時計、403 は VPN 経路、413 はサイズと長さ、415 は送信形式、422 は録音の有無・無音・文字起こし結果・Versailles の `invalid` を確認する。処理中の同一 ID、混雑、接続不能、`busy` は 503。5xx では端末が再試行する。復旧後は **Recent runs** の **Retry** でも再送できる。
+
+次のコマンドはジョブの状態とファイル属性だけを表示する。
+
+```bash
+launchctl print "gui/$(id -u)/dev.egahika.versailles-index" | grep 'state ='
+state="$HOME/.local/state/versailles-index"
+/usr/bin/stat -f '%Sp %Su %N' "$state" "$state/signing-secret" "$state/inbox.sock" "$state/accepted.sqlite3"
+```
+
+隔離試験では一時ディレクトリ、合成音声、模擬の oMLX と Versailles を使う。通常の試験は接続済みのソケットで動く。`--live-sockets` は一時的なループバックポートと Unix ソケットの試験も実行する。CI の `tests/studio-agents.sh` からはこのオプションを付けて呼び出す。
+
+```bash
+python3 -IB tests/versailles-index.py
+python3 -IB tests/versailles-index.py --live-sockets
+```
 
 ## system domain (`/Library/LaunchDaemons`)
 

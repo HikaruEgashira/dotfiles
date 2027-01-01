@@ -5,6 +5,7 @@ checker="$root/scripts/check-launchd-labels.sh"
 known=$(nix eval --raw "$root#checks.aarch64-darwin.launchd-audit.generatedKnownLabels")
 expected=$'dev.egahika.ssh-agent\ndev.egahika.ssh-add\ncom.anthropic.claudefordesktop.ShipIt\ncom.t3tools.t3code.ShipIt\nnow.typeless.desktop.ShipIt\nus.zoom.updater\nus.zoom.updater.login.check\ndev.parsentry.discover\ndev.parsentry.web\ndev.egahika.ledger.reviewctl-serve\ncom.ollama.ollama\ndev.egahika.omlx\ndev.egahika.studio-t3-login\ndev.egahika.studio-tail-monitor'
 printf '%s\n' "$expected" \
+  'dev.egahika.versailles-index' \
   'dev.egahika.browser-auth-approver' \
   'dev.egahika.browser-auth-serve' \
   'dev.herdr.server.4516.1792732273012851000' \
