@@ -3,7 +3,7 @@
 set -euo pipefail
 
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-filter="$root/modules/programs/studio-agents/tail-monitor.jq"
+filter="$root/hosts/mac-studio/agents/tail-monitor.jq"
 last='{}'
 
 # step <epoch> <T3 の状態> <期待する event>
@@ -50,7 +50,7 @@ jq -n '
     "lambda-arm64", "claude-quota", "x-claude-quota", "usage", "x-usage", "agent", "x-agent", "repair-transcript-1",
     "securefix-0a", "doctor-state-1", "actions-duration-observations", "convergence-snapshot"
   ] | to_entries | map(item(.key + 10; .value; 7200))))}' >"$tmp/artifacts.json"
-purge() { TMP_DIR=$tmp PURGE_GH=$tmp/gh PURGE_PACE=0 bash "$root/modules/programs/studio-agents/artifact-purge.sh"; }
+purge() { TMP_DIR=$tmp PURGE_GH=$tmp/gh PURGE_PACE=0 bash "$root/hosts/mac-studio/agents/artifact-purge.sh"; }
 BUDGET=false purge | grep -q 'deleted=0 failed=0 deferred=1'
 [ ! -e "$tmp/deleted" ]
 purge | grep -q 'deleted=2 failed=0 deferred=0'
@@ -59,19 +59,35 @@ purge | grep -q 'deleted=2 failed=0 deferred=0'
   exit 1
 }
 
-agents='homeConfigurations."hikae@mac-studio".config.launchd.agents'
-for name in studio-t3-login studio-tail-monitor artifact-purge; do
-  script=$(nix eval --raw "$root#$agents.$name.config.ProgramArguments" --apply 'a: builtins.elemAt a (builtins.length a - 1)')
-  [[ $script == /nix/store/* ]] || {
-    printf 'FAIL: %s runs %s outside the store\n' "$name" "$script" >&2
-    exit 1
+test -x "$root/hosts/mac-studio/index-01/pair.swift"
+nix eval --json "$root#homeConfigurations" --apply '
+  homes:
+  let
+    studio = homes."hikae@mac-studio".config;
+    air = homes.hikae.config;
+    agents = studio.launchd.agents;
+    scripts = [ "studio-t3-login" "studio-tail-monitor" "artifact-purge" ];
+    exclusive = name:
+      (builtins.getAttr name agents).enable && !(builtins.hasAttr name air.launchd.agents);
+  in
+  assert builtins.all exclusive (scripts ++ [ "omlx" "versailles-index" ]);
+  assert studio.home.activation ? omlxLimits && !(air.home.activation ? omlxLimits);
+  assert studio.dotfiles.browserAuth.bridge.enable && !air.dotfiles.browserAuth.bridge.enable;
+  assert !(agents ? claude-otel-collector) && !(agents ? claude-otel-refresh);
+  assert air.launchd.agents ? claude-otel-collector && air.launchd.agents ? claude-otel-refresh;
+  {
+    programs = map (name: (builtins.getAttr name agents).config.ProgramArguments) scripts;
+    omlx = agents.omlx.config.ProgramArguments;
+    receiver = agents.versailles-index.config;
   }
-done
-[ "$(nix eval --json "$root#homeConfigurations.hikae.config.launchd.agents" --apply 'a: a ? omlx || a ? studio-tail-monitor || a ? versailles-index')" = false ]
-nix eval --json "$root#$agents.versailles-index.config" |
-  jq -e '.Label == "dev.egahika.versailles-index" and .Umask == 63 and .KeepAlive and .RunAtLoad and
+' | jq -e '
+  all(.programs[]; last | startswith("/nix/store/")) and
+  .omlx[-5:] == ["--host", "127.0.0.1", "--port", "18372", "--headless"] and
+  (.receiver |
+    .Label == "dev.egahika.versailles-index" and .Umask == 63 and .KeepAlive and .RunAtLoad and
     (.ProgramArguments | length == 5 and (.[0] | test("^/nix/store/.+/bin/python3$")) and
-      .[1:3] == ["-I", "-B"] and (.[3] | test("^/nix/store/.+-versailles-index.py$")) and
-      (.[4] | test("^/nix/store/.+/bin/ffmpeg$")))' >/dev/null
-nix shell --inputs-from "$root" nixpkgs#python3 nixpkgs#ffmpeg --command python3 -IB "$root/tests/versailles-index.py" --live-sockets
+      .[1:3] == ["-I", "-B"] and (.[3] | test("^/nix/store/.+-versailles-index[.]py$")) and
+      (.[4] | test("^/nix/store/.+/bin/ffmpeg$"))))
+' >/dev/null
+nix shell --inputs-from "$root" nixpkgs#python3 nixpkgs#ffmpeg --command python3 -IB "$root/tests/mac-studio-index-01.py" --live-sockets
 echo 'ok: studio agents run from the store and classify observations'

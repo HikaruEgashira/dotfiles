@@ -50,7 +50,7 @@ Air と ms-a2 は Default 上にいるため、同一 VLAN 内の通信をゲー
 
    Tailscale のポートは `dotfiles.tailscalePort = 41641` で固定する。固定前は state に保存された乱数ポート (2026-12-20 時点で 64410) で、1 の許可が当たらない。
 
-4. Studio の Wi-Fi を止める。`modules/darwin/wired-only.nix` が `networksetup` でサービスと電源を切り、読み戻しが一致しなければ switch を失敗させる。
+4. Studio の Wi-Fi を止める。[hosts/mac-studio/wired-only.nix](../hosts/mac-studio/wired-only.nix) が `networksetup` でサービスと電源を切り、読み戻しが一致しなければ switch を失敗させる。
 
 ## 接続への影響
 

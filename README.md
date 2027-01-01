@@ -25,5 +25,6 @@ hikae's development environment, declared so that any machine can be rebuilt fro
 ## Where to go next
 
 - [AGENTS.md](AGENTS.md) — where each kind of change belongs and repository conventions
+- [Mac Studio](hosts/mac-studio/README.md) — host configuration, deployment, and local services
 - [docs/operations.md](docs/operations.md) — operational procedures: install, daily operation, troubleshooting, recovery
 - [docs/security/](docs/security/) — trust tiers and threat model

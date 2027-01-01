@@ -6,16 +6,16 @@ _:
     ../../modules/darwin/org-baseline.nix
     ../../modules/darwin/nix.nix
     ../../modules/darwin/security.nix
-    ../../modules/darwin/screen-sharing-firewall.nix
-    ../../modules/darwin/wired-only.nix
+    ./screen-sharing-firewall.nix
+    ./wired-only.nix
     ../../modules/darwin/native-apps.nix
     ../../modules/darwin/claude-code.nix
     ../../modules/darwin/t3code.nix
     ../../modules/darwin/telemetry.nix
     ../../modules/darwin/tailscale-ssh.nix
     ../../modules/darwin/fleet-retire.nix
-    ../../modules/darwin/sudo-agent-auth.nix
-    ../../modules/darwin/gpu-memory.nix
+    ./sudo-agent-auth.nix
+    ./gpu-memory.nix
   ];
 
   # 外出先のスマホと macbook-air の通信を自宅回線から出す。低区分の ms-a2 は経由させない
