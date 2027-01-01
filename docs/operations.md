@@ -4,23 +4,29 @@
 
 ## 1. 日常運用
 
-| やりたいこと     | コマンド                                           | 備考                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| ---------------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| ユーザー層の反映 | §3.4 の端末別 `activationPackage`                  | `~/dotfiles` の main で Home Manager のみを適用。sudo と OS 層の build は不要                                                                                                                                                                                                                                                                                                                                                                                                 |
-| Mac の OS 反映   | `cd ~/dotfiles && nix run .#switch`                | [来歴検証](#反映前の来歴検証) が先に走り、失敗すると両層とも未適用。成功後にユーザー層を適用し、OS 層に差分があれば `sudo darwin-rebuild switch` を実行する                                                                                                                                                                                                                                                                                                                   |
-| ledger 棚卸し    | `nix run ~/dotfiles#audit`                         | purpose 別集計 + 全 entry 表。続けて gh extension の実行ファイルを検証し、dangling symlink や実行ファイル欠落があれば終了コード 1 (復旧は 4.8)                                                                                                                                                                                                                                                                                                                                |
-| launchd 棚卸し   | `nix run ~/dotfiles#launchd-audit`                 | 野良 agent を `UNKNOWN` 報告。一覧と撤去は `docs/launchd.md`                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| XDG 棚卸し       | `nix run ~/dotfiles#xdg-audit`                     | 宣言した entry と live の drift (未移設 / legacy と target の両存 / env 不一致) を報告。entry 自体は `lib/xdg-entries.nix`                                                                                                                                                                                                                                                                                                                                                    |
-| 静的検査         | `cd ~/dotfiles && nix run .#lint`                  | statix + deadnix + shellcheck (CI と同一)                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| 整形             | `cd ~/dotfiles && nix fmt`                         | nixfmt + prettier + shfmt                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| flake gate       | `nix flake check ~/dotfiles --accept-flake-config` | formatter + eval + apps + checks                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| inputs 更新      | `cd ~/dotfiles && nix run .#update`                | 全 inputs を latest に bump + substitutable gate (1.3)。変更した `flake.lock` は PR で main に入れてから適用する。週次の `flake-update` workflow も同じ gate を通した変更を PR にする                                                                                                                                                                                                                                                                                         |
-| cache 検査       | `cd ~/dotfiles && nix run .#substitutable-gate`    | 現 lock で darwin system + home activation の閉包に cache.nixos.org から取れない package が無いことを確認する (1.3)                                                                                                                                                                                                                                                                                                                                                           |
-| 容量 maintenance | `~/dotfiles/scripts/disk-maintenance.sh --dry-run` | 旧パスは再取得できるキャッシュだけ毎回消し、残りはログに記録する。artex / containers / Codex / oMLX (§7) の大きさを週次で `~/.local/state/disk-maintenance/sizes.tsv` に記録する。空き率が 10% 未満のときだけ Nix 旧世代と GC → optimise → キャッシュ → 再取得できる Codex 旧版の順に回収し、目標に届いた時点で止まる。ARTEX・ゴミ箱・Podman は候補を表示する。launchd は 6h 毎 + login 時。実削除は `--dry-run` を外す。手元に要らない大物は `--archive PATH` で S3 へ (7.2) |
-| ghq clone 棚卸し | `~/dotfiles/scripts/ghq-clean.py --dry-run`        | clone root と upstream 無し branch / local-only commit を表示し、どちらかがある clone は `--allow-unpushed` を付けない限り保護する。定期実行も dry-run のみ。詳細と明示削除手順は 7.3                                                                                                                                                                                                                                                                                         |
-| 同期実績         | `tail -n5 ~/.cache/dotfiles-sync/metrics.jsonl`    | `ts / outcome / wall_s / head_before / head_after / xdg_drift / launchd_drift / pending`。ユーザー層の適用成功は `outcome=applied` で確認する                                                                                                                                                                                                                                                                                                                                 |
+この flake の Mac 向けの適用先は MacBook Air である。`switch` と Home Manager の activation は冒頭で `scutil --get LocalHostName` を実行する。`MacBook-Air` に完全一致しない場合や取得に失敗した場合は、適用前に終了する (大文字小文字は区別しない)。
 
-毎日 09:00 の `dotfiles-sync` は GitHub の main のコミットを固定する。OS 層を build し、現行世代と異なれば `pending=yes` を記録する。次にユーザー層を build・適用する。この段階で失敗しても `pending=yes` と `outcome=error` が一緒に残る。次回の同期で再試行する。
+Mac Studio の適用・同期・復旧は独立した `~/ghq/github.com/HikaruEgashira/mac-studio/README.md` を参照。Studio の `flake.lock` がこのリポジトリの共通モジュールの版を固定する。共有部分を Studio に反映するときは、Studio 側で `dotfiles` 入力を変更後のリビジョンに更新する。ms-a2 の配備は [pull-cd](ms-a2-deploy.md) が行う。
+
+| やりたいこと          | コマンド                                               | 備考                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| --------------------- | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Air のユーザー層      | `nix run .#homeConfigurations.hikae.activationPackage` | `~/dotfiles` の main で Home Manager のみを適用。sudo と OS 層の build は不要                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Air の OS 反映        | `cd ~/dotfiles && nix run .#switch`                    | [来歴検証](#反映前の来歴検証) が先に走り、失敗すると両層とも未適用。成功後にユーザー層を適用し、OS 層に差分があれば `sudo darwin-rebuild switch` を実行する                                                                                                                                                                                                                                                                                                                   |
+| ledger 棚卸し         | `nix run ~/dotfiles#audit`                             | purpose 別集計 + 全 entry 表。続けて gh extension の実行ファイルを検証し、dangling symlink や実行ファイル欠落があれば終了コード 1 (復旧は 4.8)                                                                                                                                                                                                                                                                                                                                |
+| Air の launchd 棚卸し | `nix run ~/dotfiles#launchd-audit`                     | 野良 agent を `UNKNOWN` 報告。一覧と撤去は `docs/launchd.md`                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| XDG 棚卸し            | `nix run ~/dotfiles#xdg-audit`                         | 宣言した entry と live の drift (未移設 / legacy と target の両存 / env 不一致) を報告。entry 自体は `lib/xdg-entries.nix`                                                                                                                                                                                                                                                                                                                                                    |
+| 静的検査              | `cd ~/dotfiles && nix run .#lint`                      | statix + deadnix + shellcheck (CI と同一)                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| 整形                  | `cd ~/dotfiles && nix fmt`                             | nixfmt + prettier + shfmt                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| flake gate            | `nix flake check ~/dotfiles --accept-flake-config`     | formatter + eval + apps + checks                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| inputs 更新           | `cd ~/dotfiles && nix run .#update`                    | 全 inputs を latest に bump + substitutable gate (1.3)。変更した `flake.lock` は PR で main に入れてから適用する。週次の `flake-update` workflow も同じ gate を通した変更を PR にする                                                                                                                                                                                                                                                                                         |
+| cache 検査            | `cd ~/dotfiles && nix run .#substitutable-gate`        | 現 lock で darwin system + home activation の閉包に cache.nixos.org から取れない package が無いことを確認する (1.3)                                                                                                                                                                                                                                                                                                                                                           |
+| 容量 maintenance      | `~/dotfiles/scripts/disk-maintenance.sh --dry-run`     | 旧パスは再取得できるキャッシュだけ毎回消し、残りはログに記録する。artex / containers / Codex / oMLX (§7) の大きさを週次で `~/.local/state/disk-maintenance/sizes.tsv` に記録する。空き率が 10% 未満のときだけ Nix 旧世代と GC → optimise → キャッシュ → 再取得できる Codex 旧版の順に回収し、目標に届いた時点で止まる。ARTEX・ゴミ箱・Podman は候補を表示する。launchd は 6h 毎 + login 時。実削除は `--dry-run` を外す。手元に要らない大物は `--archive PATH` で S3 へ (7.2) |
+| ghq clone 棚卸し      | `~/dotfiles/scripts/ghq-clean.py --dry-run`            | clone root と upstream 無し branch / local-only commit を表示し、どちらかがある clone は `--allow-unpushed` を付けない限り保護する。定期実行も dry-run のみ。詳細と明示削除手順は 7.3                                                                                                                                                                                                                                                                                         |
+| 同期実績              | `tail -n5 ~/.cache/dotfiles-sync/metrics.jsonl`        | `ts / outcome / wall_s / head_before / head_after / xdg_drift / launchd_drift / pending`。ユーザー層の適用成功は `outcome=applied` で確認する                                                                                                                                                                                                                                                                                                                                 |
+
+Air の `dotfiles-sync` は毎日 09:00 に GitHub 上の dotfiles の main をコミット単位で固定する。OS 層を build し、現行世代と異なれば `pending=yes` を記録する。次にユーザー層を build・適用する。この段階で失敗しても `pending=yes` と `outcome=error` が一緒に残る。次回の同期で再試行する。
+
+このジョブは Air にだけ登録する。旧ジョブが `Mac-Studio` で動いても、公開 flake に Studio の OS 出力がないため最初の build で止まる。旧ジョブがそれ以外の名前で Air の出力を選んでも、ユーザー層の適用時に上記の検査を通る。日次同期は OS 層を適用しない。
 
 ### 1.1 AI CLI の導入と更新
 
@@ -112,17 +118,17 @@ ssh ms-a2 'nixos-version --configuration-revision; systemctl --user status gypxy
 
 ### 2.2 新しい program を足す (設定が必要なもの)
 
-Mac Studio 固有のサービスは [hosts/mac-studio/home.nix](../hosts/mac-studio/home.nix) から読み込む。[Studio の構成と適用手順](../hosts/mac-studio/README.md) に入口と検査をまとめている。共通の program は次の手順で追加する。
+Studio 固有のサービスは `HikaruEgashira/mac-studio` の `host/home.nix` から読み込む。共通の program は次の手順で追加する。
 
 1. `modules/programs/<NAME>.nix` を作成。
 2. `home.nix` の `imports` にパスを追加。
 3. `nix flake check --accept-flake-config` で eval 通過を確認。
 
-### 2.3 新しい host (2 台目以降) を足す
+### 2.3 別の Mac で共通モジュールを使う
 
-1. `hosts/<HOST>/default.nix` を新規作成し、`modules/darwin/*` を import する。host 固有の override (proxy / 別 identity / screenlock) もここに書く。
-2. `flake.nix` に `darwinConfigurations.<HOST> = mkDarwinHost "aarch64-darwin" ./hosts/<HOST>/default.nix;` を追加する。`system.primaryUser` は host 側で指定し、ユーザー層は `homeConfigurations` に定義する。
-3. `flake.nix` の `switchAppFor` で新 host の `LocalHostName` に対応する `host` と `homeHost` を指定する。merge 後、§6 の手順で両方の層を適用する。
+1. Studio と同じ構成にする場合は、端末側の flake で `dotfiles` を入力にして `flake.lock` に版を固定する。Nixpkgs、nix-darwin、Home Manager は `dotfiles.inputs` から使える。
+2. OS 層で `modules/darwin/` の共通モジュールを、ユーザー層で `home.nix` を import し、端末固有の設定を加える。両層に `dotfilesPath = dotfiles` を、ユーザー層に `gitSigningHost` を渡す。
+3. その flake で両層の出力と適用先を定義する。launchd の監査には `dotfiles.lib.launchdAuditAppFor system home.config` を使える。
 
 ms-a2 は NixOS の `home-manager.users.hikae` に組み込む。新しい端末には `gitSigningHost` と同名の公開鍵を `modules/programs/git.nix` の `signingKeys` に足す (§3.4)。
 
@@ -134,7 +140,7 @@ ms-a2 は NixOS の `home-manager.users.hikae` に組み込む。新しい端末
    - 除外例: `~/.aws` (`modules/programs/aws.nix` が config を所有し、`sso/` `cli/` の cache は固定 path)、`~/.terraform.d` (terraform が `checkpoint_*` を固定 path に書く)。
 4. env を継承しない起動経路 (GUI / launchd) が legacy path を作り直すことがある。ツールが**書かない** config ファイルなら HM が所有してよい (`~/.npmrc` の `cache=` が実例)。ツール自身が書くファイル (`go env -w` の `GOENV`) は綱引きになるので所有しない。
 5. commit 前に作業ツリーで `system=$(nix eval --impure --raw --expr builtins.currentSystem)` を設定し、`nix eval --raw ".#apps.$system.xdg-audit.program"` で entries を評価する。`nix build --no-link ".#checks.$system.xdg-entries-guards"` でスキーマの検査も確認する。
-6. merge 後に `~/dotfiles` の main から Home Manager を適用し、`nix run ~/dotfiles#xdg-audit` が exit 0 になることを確認する。適用前のログインシェルに新しい環境変数がないと `DRIFT` になる。
+6. merge 後に §1 の端末別手順で Home Manager を適用し、`nix run ~/dotfiles#xdg-audit` が exit 0 になることを確認する。適用前のログインシェルに新しい環境変数がないと `DRIFT` になる。
 
 ### 2.5 Nix cache に output が無い package を足す
 
@@ -180,7 +186,7 @@ global は `(State = 1)` または `(State = 2)`、stealth は `on`、blockall �
 
 **画面共有とリモートマネージメントは再起動後も無効に保つ。** PF の再読込や再起動で専用ルールが消える。消失中も全非 loopback 経路の TCP 5900 を遮断できる独立した制御を検証するまで、試験目的でも起動しない。ALF の blockall は維持するが、これだけで画面共有の遮断を保証しない。このモジュールは専用ファイルだけを配布する。自動ロードや監視による再起動を行わない。監視から停止までの間にも接続が成立し得る。
 
-1. Studio の「システム設定 → 一般 → 共有」で両サービスがオフ、`sudo lsof -nP -iTCP:5900 -sTCP:LISTEN` が空であることを確認する。`launchctl print-disabled system` で `com.apple.screensharing` が disabled、`launchctl print system/com.apple.screensharing` で未登録を確認する。配布を承認した後に Studio の `~/dotfiles` の main から `nix run .#switch` で配布する。switch は ALF 等の他の OS 設定も再適用する。配布前の構文検査には `bash tests/mac-studio-screen-sharing-firewall.sh` を使う。
+1. Studio の「システム設定 → 一般 → 共有」で両サービスがオフ、`sudo lsof -nP -iTCP:5900 -sTCP:LISTEN` が空であることを確認する。`launchctl print-disabled system` で `com.apple.screensharing` が disabled、`launchctl print system/com.apple.screensharing` で未登録を確認する。Studio の `~/ghq/github.com/HikaruEgashira/mac-studio` で `bash tests/mac-studio-screen-sharing-firewall.sh` を実行し、配布を承認した後に同リポジトリの README に従って OS 層を適用する。ALF 等の他の OS 設定も再適用される。
 2. 後日の試験時はローカルコンソールで次を順に実行する。各段階で異常があれば中止する。Apple 標準の `/etc/pf.conf` と実効フィルタの両方に `anchor "com.apple/*"` があり、専用 anchor が未使用であることを確認する。既存の TCP 5900 state は新規ルールを迂回し得る。該当接続を終了して state の消滅を待つ。全 state は消去しない。
 
    ```sh
@@ -214,16 +220,16 @@ global は `(State = 1)` または `(State = 2)`、stealth は `on`、blockall �
 
 5. **画面共有の試験は別途承認後に限る。** 現状は手順 6 に進む。
 
-   - 2026-12-20 時点の経路: tailnet は HikaruEgashira/iac-tailscale#13 で Studio の TCP 5900 を grant から外し、Air から Tailscale IPv4 / IPv6 の 5900 が TIMEOUT、5901 が REFUSED (ACL 通過) を確認済み。LAN は Ethernet (`en0`, `192.168.1.92`) が Cloud Gateway Ultra の Port 4、Wi-Fi (`en1`, `192.168.1.27`) が Port 1 の ArcherAX10 経由で、どちらも Default (VLAN 1) に同居する。同一 VLAN 内は上流で遮断できないため、LAN 側の独立した遮断は Studio の専用 VLAN 化が前提。構成・影響・検証・復旧は [mac-studio-vlan.md](mac-studio-vlan.md)。
+   - 2026-12-20 時点の経路: tailnet は HikaruEgashira/iac-tailscale#13 で Studio の TCP 5900 を grant から外し、Air から Tailscale IPv4 / IPv6 の 5900 が TIMEOUT、5901 が REFUSED (ACL 通過) を確認済み。LAN は Ethernet (`en0`, `192.168.1.92`) が Cloud Gateway Ultra の Port 4、Wi-Fi (`en1`, `192.168.1.27`) が Port 1 の ArcherAX10 経由で、どちらも Default (VLAN 1) に同居する。同一 VLAN 内は上流で遮断できないため、LAN 側の独立した遮断は Studio の専用 VLAN 化が前提。構成・影響・検証・復旧は Studio リポジトリの `docs/mac-studio-vlan.md` を参照。
    - 独立した遮断の例は Studio を専用 VLAN に隔離し、同一セグメントの端末間通信も禁止して、上流と tailnet の両方で直接の TCP 5900 を拒否する構成。通常の WAN 側フィルタだけでは同一 LAN を保護できない。全経路での独立した遮断と PF の再ロード・検証が前提となる。
    - 許可ユーザが hikae のみ、VNC 互換パスワードとゲストの操作要求が無効であることを確認する。永続設定は disabled のまま `sudo launchctl load -F /System/Library/LaunchDaemons/com.apple.screensharing.plist` で一時起動する。直通接続の失敗と Studio の `nc -w 2 127.0.0.1 5900` の RFB 応答を確認する。
-   - Air で `sh scripts/mac-studio-screen.sh` を実行し、SSH のホスト鍵を照合する。別の端末で `nc -w 2 127.0.0.1 15900` の RFB 応答と `open vnc://127.0.0.1:15900` での認証・操作を確認する。両 Mac のローカルプロセスも接続できるため画面共有の認証を維持する。
+   - Air で Studio リポジトリの `scripts/mac-studio-screen.sh` を使って転送し、SSH のホスト鍵を照合する。別の端末で `nc -w 2 127.0.0.1 15900` の RFB 応答と `open vnc://127.0.0.1:15900` での認証・操作を確認する。両 Mac のローカルプロセスも接続できるため画面共有の認証を維持する。
 
 6. 試験終了時または異常時に復元する。
 
    - 一時起動していれば直ちに `sudo launchctl bootout system/com.apple.screensharing` で停止し、転送を Ctrl-C で終了する。手順 1 の停止条件と該当 state の消滅を確認する。停止できなければネットワークを隔離して PF は残す。
    - 今回ロードしたルールと一致する場合だけ `sudo pfctl -a "$anchor" -F rules` で専用ルールを消去する。`sudo pfctl -a "$anchor" -sr` が空であることを確認し、今回取得した参照だけを `sudo pfctl -X TOKEN` で解放する。ロード失敗時にも取得済みの参照を解放する。全体の無効化やメインルールの再読込は行わない。
-   - `sudo pfctl -s info` と `sudo pfctl -s References` で復元を確認する。配布も撤回する場合は import を取り除いた main から switch する。再起動後も両サービスがオフで待受がないことを再確認する。
+   - `sudo pfctl -s info` と `sudo pfctl -s References` で復元を確認する。配布も撤回する場合は Studio リポジトリで import を取り除き、OS 層を再適用する。再起動後も両サービスがオフで待受がないことを再確認する。
 
 **ALF の設定変更（画面共有の試験中は禁止）**
 
@@ -253,7 +259,7 @@ mac-studio の sudo は、macbook-air の Secure Enclave にある鍵で署名�
 | ------------------ | ---------------------------------------------------------------------- | ---------------------------------------------------------------- |
 | 鍵 (macbook-air)   | Secretive が Secure Enclave に鍵を作り、署名ごとに Touch ID を要求する | `modules/darwin/native-apps.nix` (`dotfiles.secretive`)          |
 | 転送 (macbook-air) | `mac-studio` だけに `ForwardAgent <Secretive socket>` を付ける         | `modules/programs/ssh.nix` (`dotfiles.ssh.sudoAgentForward`)     |
-| mac-studio         | `sudo_local` に `pam_rssh`、その後に `pam_tid`                         | `hosts/mac-studio/sudo-agent-auth.nix`                           |
+| mac-studio         | `sudo_local` に `pam_rssh`、その後に `pam_tid`                         | Studio リポジトリの `host/sudo-agent-auth.nix`                   |
 | 信頼する公開鍵     | 1 行 1 鍵                                                              | mac-studio の `/etc/ssh/air-studio-sudo.pub` (GitHub に置かない) |
 
 鍵に Secretive を使う理由: macOS の FIDO 系鍵 (`ecdsa-sk`) は外部 authenticator を前提にしており、Secure Enclave で使うには Apple 版 ssh 専用の middleware が要る。このリポジトリは nixpkgs の openssh を使うため、その middleware を使えない。Secretive は agent として動くので ssh の実装に依存せず、鍵ごとに「署名のたびに認証」を強制できる。
@@ -262,11 +268,11 @@ mac-studio の sudo は、macbook-air の Secure Enclave にある鍵で署名�
 
 認証の順序は、転送鍵、Touch ID (mac-studio の手元だけ)、パスワードの順になる。鍵を失くしたときや転送が無いときはパスワードで入れる。mac-studio の `pam_reattach` には `ignore_ssh` を渡す。渡さないと、SSH 越しの sudo で `pam_tid` が mac-studio の画面側で Touch ID を待って止まる。
 
-nixpkgs の `pam_rssh` は nixpkgs の openpam にリンクしている。macOS の `/usr/lib/libpam.2.dylib` が作った handle を渡して `pam_sm_authenticate` を直接呼び、互換性を確かめた。結果は、登録済みの鍵で `PAM_SUCCESS`、別の鍵で `7`、agent が無いときに `9` で、クラッシュはしなかった。nixpkgs を bump して挙動が変わった場合は、`hosts/mac-studio/sudo-agent-auth.nix` の import を外して pam_tid とパスワードに戻す。
+nixpkgs の `pam_rssh` は nixpkgs の openpam にリンクしている。macOS の `/usr/lib/libpam.2.dylib` が作った handle を渡して `pam_sm_authenticate` を直接呼び、互換性を確かめた。結果は、登録済みの鍵で `PAM_SUCCESS`、別の鍵で `7`、agent が無いときに `9` で、クラッシュはしなかった。nixpkgs を bump して挙動が変わった場合は、Studio リポジトリの `host/sudo-agent-auth.nix` の import を外して pam_tid とパスワードに戻す。
 
 初回と交換時の手順:
 
-1. Air は §6 で Secretive を導入する。Studio で `grep pam_rssh /etc/pam.d/sudo_local` を実行し、参照先が `/etc/ssh/air-studio-sudo.pub` か確認する。旧パスのまま、または設定がなければ、[来歴検証](#反映前の来歴検証) を経て Studio に main を適用する。初回は Studio のパスワードを使える。
+1. Air は §6 で Secretive を導入する。Studio で `grep pam_rssh /etc/pam.d/sudo_local` を実行し、参照先が `/etc/ssh/air-studio-sudo.pub` か確認する。旧パスのまま、または設定がなければ、Studio リポジトリの README に従って来歴を検証し OS 層を適用する。初回は Studio のパスワードを使える。
 2. Air の Secretive で来歴鍵とは別の sudo 専用鍵を作り、Require Authentication を有効にする。Studio の手元か既存の管理セッションで `sudo -e /etc/ssh/air-studio-sudo.pub` を開き、専用鍵の公開鍵を 1 行追加する。ファイルは root 所有で一般ユーザーから書き込めない状態にする。登録先は Studio 内だけで、GitHub には送らない (2026-12-19 の所有者の決定)。Nix はこのファイルを管理しない。
 3. Air から `ssh -t mac-studio 'ssh-add -l'` で新鍵の指紋が見えることを確かめ、`ssh -t mac-studio 'sudo -k true'` を実行する。Air の Secretive に**新しい sudo 鍵**の認証要求が出て、Touch ID で成功することを確かめる。旧鍵の要求は拒否する。パスワードでの成功は新鍵の確認にはならない。転送鍵が見えない場合は Air の `ssh -G mac-studio` の `forwardagent` と Studio の SSH セッションの `SSH_AUTH_SOCK` を調べる。`modules/programs/ssh.nix` は、SSH セッションで転送 socket が存在する間だけ `SSH_AUTH_SOCK` を残し、転送が無いか切れていれば Studio のローカル agent に切り替える。`~/.local/state/ssh-agent.sock` を指していれば転送が届いていないか、修正前の Home Manager 設定のままなので、旧鍵を外さずにパスワードで管理を続ける。
 4. 交換時は確認後に旧鍵の行だけを外し、新しい SSH セッションで再確認する。撤回時も対象の行だけを外す。`pam_rssh` は sudo 認証時にファイルを読むので公開鍵の変更だけなら switch も agent の再起動も不要。ファイルが空か存在しない場合は Touch ID とパスワードへ進む。Air の `ssh -G ms-a2` では `forwardagent no` を確認する。
@@ -322,15 +328,15 @@ GitHub への git 通信は HTTPS (ghtkn の credential helper) に限り、認�
 
 host の `SSH_AUTH_SOCK` は認証 agent を指す。git は `gpg.ssh.program` の wrapper が `SSH_AUTH_SOCK` を署名 agent に差し替えて `ssh-keygen` を呼ぶので、host でも sandbox でも署名は署名 agent で行う。sandbox (`ai-sandbox.nix`) は署名 socket だけを allowlist に入れるため、sandbox 内から認証鍵で ssh できない。署名鍵はどの host の `authorized_keys` にも登録しない。
 
-`flake.nix` の `gitSigningHost` が `modules/programs/git.nix` の `signingKeys` から署名用の 1 件を選び、`user.signingKey` に `key::` を付けて設定する。全端末の公開鍵と過去の署名を検証する `legacySigningPubKey` から、重複を除いて `~/.config/git/allowed_signers` を生成する。端末別の値が同じでも秘密鍵の所在や登録状況までは分からない。
+各端末の flake の `gitSigningHost` が `modules/programs/git.nix` の `signingKeys` から署名用の 1 件を選び、`user.signingKey` に `key::` を付けて設定する。全端末の公開鍵と過去の署名を検証する `legacySigningPubKey` から、重複を除いて `~/.config/git/allowed_signers` を生成する。端末別の値が同じでも秘密鍵の所在や登録状況までは分からない。
 
-| 端末        | Git 署名公開鍵            | 署名設定の反映 (更新後の main、`~/dotfiles` で実行)                                                             | 来歴 / sudo の公開鍵                                         |
+| 端末        | Git 署名公開鍵            | 署名設定の反映                                                                                                  | 来歴 / sudo の公開鍵                                         |
 | ----------- | ------------------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| MacBook Air | `signingKeys.macbook-air` | `nix run .#homeConfigurations.hikae.activationPackage`                                                          | 来歴を署名・検証。sudo 鍵の agent を Studio に転送 (§3.1.1)  |
-| Mac Studio  | `signingKeys.mac-studio`  | `nix run '.#homeConfigurations."hikae@mac-studio".activationPackage'`                                           | 来歴を検証。sudo は Studio の `/etc/ssh/air-studio-sudo.pub` |
+| MacBook Air | `signingKeys.macbook-air` | `~/dotfiles` で `nix run .#homeConfigurations.hikae.activationPackage`                                          | 来歴を署名・検証。sudo 鍵の agent を Studio に転送 (§3.1.1)  |
+| Mac Studio  | `signingKeys.mac-studio`  | `HikaruEgashira/mac-studio` で `dotfiles` 入力を更新し、同リポジトリのユーザー層を適用                          | 来歴を検証。sudo は Studio の `/etc/ssh/air-studio-sudo.pub` |
 | ms-a2       | `signingKeys.ms-a2`       | [pull-cd](ms-a2-deploy.md) が Home Manager 込みの NixOS を適用。`nixos-version --configuration-revision` で確認 | Mac の来歴検証と sudo 鍵の転送は対象外                       |
 
-SSH 認証公開鍵は利用する接続先の `~/.ssh/authorized_keys` で管理する。Tailscale SSH の認可は tailnet ACL による。来歴の署名者は両 Mac が [`.github/provenance/allowed_signers`](#反映前の来歴検証) から読む。
+SSH 認証公開鍵は利用する接続先の `~/.ssh/authorized_keys` で管理する。Tailscale SSH の認可は tailnet ACL による。dotfiles の来歴の署名者は [`.github/provenance/allowed_signers`](#反映前の来歴検証) から読む。
 
 #### 署名鍵の再生成 (紛失・漏洩時)
 
@@ -417,7 +423,7 @@ defaults read /Library/Preferences/com.apple.SoftwareUpdate | grep -E 'Automatic
 
 ### 3.6 組織ベースラインの確認
 
-`modules/darwin/org-baseline.nix` と `modules/darwin/security.nix` が組織共通の統制 (Firewall・更新設定の読み戻し検証) を担う。端末の準拠状態は次のコマンドで確認する。個人データと秘密を含まない JSON を出し、不合格なら 0 以外で終了する。Mac では macOS の設定と、`nix run .#switch` で適用した commit を調べる。
+`modules/darwin/org-baseline.nix` と `modules/darwin/security.nix` が組織共通の統制 (Firewall・更新設定の読み戻し検証) を担う。端末の準拠状態は次のコマンドで確認する。個人データと秘密を含まない JSON を出し、不合格なら 0 以外で終了する。Air では macOS の設定と、`nix run .#switch` で適用した dotfiles の commit を調べる。
 
 ```bash
 bash scripts/org-baseline-check.sh --expected-sha "$(git rev-parse origin/main)"
@@ -518,7 +524,9 @@ Chrome 拡張 (mac-studio) --POST /v1/request--> approver (macbook-air, tailscal
 
 衝突したら `collision.winnerPath` と `collision.loserPath` を確認し、負けた側の nested な複製を `~/.agents/skills/.trash/<timestamp>/` へ退避する。削除はしない。Pi は dot directory を探索しない。同じ実体への symlink は重複として数えない。退避後に監査を再実行し、diagnostics が空で、期待する `skills[].filePath` が選ばれたことを確認する。復旧時は退避先から元のパスへ戻す。
 
-### 4.4 dotfiles-sync が動いていない
+### 4.4 Air の dotfiles-sync が動いていない
+
+Home Manager は plist が変わったジョブを停止してから登録し直す。同期中に自身の plist を入れ替えると、再登録の前に同期プロセスが終了することがある。ジョブが見つからない場合は Air のターミナルで §1 のユーザー層の適用を実行し、登録を確認する。
 
 ```bash
 launchctl print gui/$(id -u)/dev.egahika.dotfiles-sync   # state 確認
@@ -582,7 +590,7 @@ nix store info
 
 `modules/darwin/nix-store.plist` は macOS の `security` と `diskutil` で System Keychain の既存鍵を渡す。鍵を画面やファイルへ出力しない。UUID を service 名とする鍵を先に探し、Determinate installer 由来の `Nix Store` 名の鍵を fallback とする。`/Volumes/Nix Store` など別の場所に自動マウントされた場合も、`StartOnMount` で検知して unmount し `/nix` に付け直す。
 
-サービスが欠落して Nix を起動できない場合は、リポジトリから復旧する:
+Air でサービスが欠落して Nix を起動できない場合は、リポジトリから復旧する。
 
 ```bash
 sudo install -o root -g wheel -m 644 ~/dotfiles/modules/darwin/nix-store.plist /Library/LaunchDaemons/org.nixos.darwin-store.plist
@@ -728,11 +736,13 @@ gh pr merge --auto --squash
 
 ### 5.3 cachix substituter trust を撤回
 
-Mac の既定設定から外すには `modules/darwin/nix.nix` の `nix.settings` から `nix-community.cachix.org` の URL と公開鍵を外す。両 Mac がこの設定を使う。merge 後に対象の Mac で[来歴を検証して switch](#反映前の来歴検証) し、`nix config show substituters` と `nix config show trusted-public-keys` で確認する。`/etc/nix/nix.conf` は生成物である。
+Mac の既定設定から外すには `modules/darwin/nix.nix` の `nix.settings` から `nix-community.cachix.org` の URL と公開鍵を外す。両 Mac がこの設定を使う。merge 後、Air では[来歴を検証して switch](#反映前の来歴検証) し、Studio では §1 の手順で入力を更新して OS 層を適用する。その後、各端末で `nix config show substituters` と `nix config show trusted-public-keys` で確認する。`/etc/nix/nix.conf` は生成物である。
 
 flake と CI でも信頼を撤回する場合は `flake.nix` の `nixConfig` と `.github/workflows/ci.yml` の `full` にある `extra-substituters` と `extra-trusted-public-keys` からも該当する URL と公開鍵を外す。Mac の既定設定だけを変更しても、flake 設定の受け入れ時と CI ではこのキャッシュが引き続き使われる。
 
 ## 6. 新マシン bootstrap (将来の自分のため)
+
+以下は MacBook Air の手順である。最初に `scutil --get LocalHostName` で §1 の対象名を確認する。
 
 ```bash
 # 1) upstream Nix を入れる (daemon と /nix volume は installer が作る)
@@ -797,7 +807,7 @@ tmutil listlocalsnapshots /                 # com.apple.os.update-* が staged �
 sudo softwareupdate --install '<Label>' --restart   # <Label> は上の一覧の値
 ```
 
-再起動後は `nix run ~/dotfiles#launchd-audit` で未知のラベルを調べる。必要な常駐 agent の状態は `launchctl print gui/$(id -u)/<label>` で確認し、登録済みで停止していれば `launchctl kickstart gui/$(id -u)/<label>` で起動する。GitHub の認証は `ghauth` で戻す。スナップショットを先に消すと staged 更新が壊れるので、必ず適用を先に済ませる。次の major は minor と同じ手順で適用できるが、nix-darwin と Nix installer の対応を確認してから行う。
+再起動後は各端末の flake で `nix run .#launchd-audit` を実行し、未知のラベルを調べる。必要な常駐 agent の状態は `launchctl print gui/$(id -u)/<label>` で確認し、登録済みで停止していれば `launchctl kickstart gui/$(id -u)/<label>` で起動する。GitHub の認証は `ghauth` で戻す。スナップショットを先に消すと staged 更新が壊れるので、必ず適用を先に済ませる。次の major は minor と同じ手順で適用できるが、nix-darwin と Nix installer の対応を確認してから行う。
 
 ### 7.2 S3 への退避 (`--archive`)
 
@@ -836,25 +846,25 @@ gh extension の symlink が dangling になった時の復旧は 4.8。
 
 ## 反映前の来歴検証
 
-`nix run .#switch` は適用の前に `scripts/provenance-verify.py` で `.github/provenance/attestation.json` を検証し、失敗したら何も適用せず終了する。
+Air の `nix run .#switch` は適用の前に `scripts/provenance-verify.py` で `.github/provenance/attestation.json` を検証し、失敗したら何も適用せず終了する。
 
 - attestation は DSSE で包んだ in-toto Statement v1 (SLSA provenance v1)。署名は `ssh-keygen -Y sign -n hikaevi-provenance` で PAE に対して行う。
 - 署名者は `.github/provenance/allowed_signers` に `namespaces="hikaevi-provenance"` 付きで列挙する。switch は `origin/main` (参照がなければローカルの `main`) から読む。Git 署名鍵と sudo 鍵は載せない。
 - subject `tree` の sha256 は `.github/provenance` を除いた `git ls-tree -r -z HEAD` の digest、`resolvedDependencies` は HEAD の commit にある検査入力ファイルの sha256 である。どちらかが一致しなければ失敗する。
 - 追跡ファイルに未 commit の変更 (stage 済みを含む) があると失敗する。switch は検証した commit を `git+file://$root?rev=<HEAD>` で固定して build するので、作業木の内容は適用されない。
-- ユーザー層だけの適用には §3.4 の端末別 `activationPackage` を使う。ここでは OS 層の build と来歴検証は走らない。
+- ユーザー層だけの適用には §3.4 の端末別手順を使う。ここでは OS 層の build と来歴検証は走らない。
 
 ### owner による来歴の生成
 
 CI には署名鍵を置かない。署名は macbook-air の Secretive (Secure Enclave) にある専用鍵で行う。mac-studio と ms-a2 にこの秘密鍵は置かない。Git 署名鍵と sudo 鍵は使わない。
 
-| 項目     | 内容                                                                                                                                                                                            |
-| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 鍵       | Secretive の `dotfiles-provenance`。ECDSA P-256、Secure Enclave の外に出せない。Require Authentication を有効にし、署名ごとに Touch ID を求める                                                 |
-| 権限     | `origin/main` の `.github/provenance/allowed_signers` に principal `owner`、namespace `hikaevi-provenance` だけで登録する。git の commit 署名や SSH ログインには使えない                        |
-| 影響     | この鍵で署名した来歴があれば、その commit を `nix run .#switch` で適用できる。対象は macbook-air と mac-studio。署名は tree と build 入力に結び付く                                             |
-| 残る危険 | Air が侵害されると、Touch ID を通した 1 回の署名で任意の commit を承認できる。Touch ID の画面に署名対象は出ない。switch 前に、署名する commit が `origin/main` と一致することを確かめる         |
-| 撤回     | allowed_signers から該当行を消す PR を main に入れ、Secretive で鍵を削除する。両 Mac は `git fetch` 後の switch から旧来歴を拒否する。fetch していない host は古い `origin/main` を信頼し続ける |
+| 項目     | 内容                                                                                                                                                                                    |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 鍵       | Secretive の `dotfiles-provenance`。ECDSA P-256、Secure Enclave の外に出せない。Require Authentication を有効にし、署名ごとに Touch ID を求める                                         |
+| 権限     | `origin/main` の `.github/provenance/allowed_signers` に principal `owner`、namespace `hikaevi-provenance` だけで登録する。git の commit 署名や SSH ログインには使えない                |
+| 影響     | この鍵で署名した dotfiles の来歴があれば、その commit を Air の `nix run .#switch` で適用できる。署名は tree と build 入力に結び付く。Studio の flake は別の tree を持つ                |
+| 残る危険 | Air が侵害されると、Touch ID を通した 1 回の署名で任意の commit を承認できる。Touch ID の画面に署名対象は出ない。switch 前に、署名する commit が `origin/main` と一致することを確かめる |
+| 撤回     | allowed_signers から該当行を消す PR を main に入れ、Secretive で鍵を削除する。Air は `git fetch` 後の switch から旧来歴を拒否する。fetch 前は古い `origin/main` を信頼し続ける          |
 
 来歴鍵の登録と交換 (本人):
 
@@ -862,11 +872,11 @@ CI には署名鍵を置かない。署名は macbook-air の Secretive (Secure 
 2. `.github/provenance/allowed_signers` に `owner namespaces="hikaevi-provenance" ecdsa-sha2-nistp256 <Base64>` の形式で 1 行追加する。`<Base64>` はコピーした公開鍵の第 2 フィールドである。他の署名者の行は保持する。Air の GitHub App は読み取り専用なので、公開鍵だけを開発機に渡し、署名付き commit の PR を main に入れる。
 3. 両 Mac で以下の手順 1 を実行し、Air で新鍵を使って来歴を生成する。Studio でも手順 3 で検証する。通常の交換では、成功後に旧鍵の行だけを外す PR を merge し、両 Mac で main を更新して、その main の来歴を作り直す。漏洩時は手順 2 の PR で旧鍵を外す。紛失時も旧鍵による署名は不要である。
 
-Mac への適用 ([ms-a2 は pull-cd で配布](ms-a2-deploy.md)):
+Air への適用と Studio での dotfiles の検証 ([ms-a2 は pull-cd で配布](ms-a2-deploy.md))
 
-1. Air と適用先の `~/dotfiles` で追跡ファイルの未 commit 変更を退避し、main で `git fetch origin main && git merge --ff-only origin/main` を実行する。各 Mac で `git rev-parse HEAD origin/main` の出力がすべて同じ commit であることを確かめる。
+1. Air と検証する端末の `~/dotfiles` で追跡ファイルの未 commit 変更を退避し、main で `git fetch origin main && git merge --ff-only origin/main` を実行する。各 Mac で `git rev-parse HEAD origin/main` の出力がすべて同じ commit であることを確かめる。
 2. Air: `SSH_AUTH_SOCK=~/Library/Containers/com.maxgoedjen.Secretive.SecretAgent/Data/socket.ssh python3 -I scripts/provenance-attest.py --key ~/.ssh/dotfiles-provenance.pub` を実行する。Touch ID で署名し、来歴は git 管理外の `.github/provenance/attestation.json` に書き出されて、その場で検証される。
-3. Air 以外の Mac (Studio など) に適用するときだけ、適用先で次を実行する。転送した来歴は署名を検証してから置き換える。Air は手順 2 の生成物をそのまま使う。
+3. Studio でも同じ dotfiles の commit を検証する場合は、Studio の `~/dotfiles` で次を実行する。転送した来歴は署名を検証してから置き換える。Studio 自体の構成には §1 の独立した flake を使う。
 
    ```bash
    tmp=$(mktemp .github/provenance/incoming.XXXXXX) &&
@@ -875,6 +885,6 @@ Mac への適用 ([ms-a2 は pull-cd で配布](ms-a2-deploy.md)):
      mv "$tmp" .github/provenance/attestation.json
    ```
 
-4. 検証に成功したら適用先で `nix run .#switch` を実行する。
+4. 検証に成功したら Air で `nix run .#switch` を実行する。
 
 来歴は commit ごとに作り直す。対象の tree が変わると digest が一致せず、switch は止まる。

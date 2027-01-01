@@ -32,7 +32,7 @@ exit 1
 MOCK
 chmod +x "$tmp/bin/gh" "$tmp/bin/bun"
 
-nix eval --raw '.#homeConfigurations."hikae@mac-studio".config.home.file.".config/ai-sandbox/bin/gh".source.text' >"$tmp/raw"
+nix eval --raw '.#homeConfigurations.hikae.config.home.file.".config/ai-sandbox/bin/gh".source.text' >"$tmp/raw"
 if grep -Eq 'local-token|HIKAEVI_|export GH_TOKEN' "$tmp/raw"; then
   fail 'the wrapper mints or replaces a token'
 fi

@@ -66,7 +66,6 @@ jobs:
       - name: Run activation tests
         timeout-minutes: 5
         run: |
-          PATH="$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#bun)/bin:$PATH"
           for t in tests/*.sh; do
             echo "==> $t"
             bash "$t"
@@ -120,16 +119,16 @@ jobs:
         # 全構成のビルドを省き、drvPath の評価で対象プラットフォームの不整合を検出する。
         timeout-minutes: 10
         run: |
-          nix eval --raw '.#checks.x86_64-linux.build.drvPath'
-          nix eval --raw '.#homeConfigurations.hikae@mac-studio.activationPackage.drvPath'
+          nix eval --raw '.#homeConfigurations.hikae.activationPackage.drvPath'
+          nix eval --json '.#checks.x86_64-linux' --apply 'checks: map (c: c.drvPath) (with checks; [
+            build desktop-eval thin-client-no-aws thin-client-no-cloudflare ghtkn-app-tiers
+            ms-a2-no-write-credentials ms-a2-claude-runner-env
+          ])'
           echo
           echo "evaluated successfully"
       - name: Build ms-a2 sudo auth files
         timeout-minutes: 10
         run: nix build --no-link --print-build-logs '.#checks.x86_64-linux.ms-a2-no-sudo-agent'
-      - name: Check mac-studio sudo PAM rules
-        timeout-minutes: 10
-        run: nix build --no-link --print-build-logs '.#checks.x86_64-linux.mac-studio-sudo-agent'
       - name: Check the thin client has no toolchain
         timeout-minutes: 10
         run: nix build --no-link --print-build-logs '.#checks.x86_64-linux.thin-client-no-toolchain'

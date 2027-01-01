@@ -69,14 +69,21 @@
           ];
         };
 
-      mkDarwin = system: mkDarwinHost system ./hosts/macbook-air/default.nix;
+      airHome = self.homeConfigurations.hikae.config;
+      requireAir = builtins.readFile ./hosts/macbook-air/require-host.sh;
 
-      mkDarwinHost =
-        system: hostModule:
+      # 共通の開発環境は検査にだけ使い、適用できる flake 出力にはしない。
+      desktopHome = (mkHome "aarch64-darwin" "mac-studio").extendModules {
+        modules = [ { dotfiles.browserAuth.bridge.enable = true; } ];
+      };
+      desktop = desktopHome.config;
+
+      mkDarwin =
+        system:
         nix-darwin.lib.darwinSystem {
           specialArgs.dotfilesPath = self;
           modules = [
-            hostModule
+            ./hosts/macbook-air/default.nix
             {
               nixpkgs = {
                 hostPlatform = system;
@@ -236,44 +243,38 @@
           program = "${script}/bin/skills-audit";
         };
       launchdKnownLabels =
+        home:
         let
           inherit (nixpkgs) lib;
-          labelsFor =
-            home:
-            lib.mapAttrsToList (_: a: a.config.Label) (
-              lib.filterAttrs (_: a: a.enable) home.config.launchd.agents
-            );
+          enabled = lib.filterAttrs (_: a: a.enable) home.launchd.agents;
         in
         lib.unique (
-          lib.concatMap labelsFor [
-            self.homeConfigurations.hikae
-            self.homeConfigurations."hikae@mac-studio"
+          lib.mapAttrsToList (_: a: a.config.Label) enabled
+          ++ [
+            "com.atlassian.twg.upkeep"
+            "com.google.GoogleUpdater.wake"
+            "com.ollama.ollama"
+            "com.openai.codex-sparkle-progress"
+            "com.openai.codex-sparkle-updater"
+            "com.openssh.ssh-agent"
+            "io.tailscale.ipn.macsys.login-item-helper"
+            "jp.kiok.nani.ShipIt"
+            "com.anthropic.claudefordesktop.ShipIt"
+            "com.t3tools.t3code.ShipIt"
+            "now.typeless.desktop.ShipIt"
+            "us.zoom.updater"
+            "us.zoom.updater.login.check"
+            "dev.parsentry.discover"
+            "dev.parsentry.web"
+            "dev.egahika.ledger.reviewctl-serve"
           ]
-        )
-        ++ [
-          "com.atlassian.twg.upkeep"
-          "com.google.GoogleUpdater.wake"
-          "com.ollama.ollama"
-          "com.openai.codex-sparkle-progress"
-          "com.openai.codex-sparkle-updater"
-          "com.openssh.ssh-agent"
-          "io.tailscale.ipn.macsys.login-item-helper"
-          "jp.kiok.nani.ShipIt"
-          "com.anthropic.claudefordesktop.ShipIt"
-          "com.t3tools.t3code.ShipIt"
-          "now.typeless.desktop.ShipIt"
-          "us.zoom.updater"
-          "us.zoom.updater.login.check"
-          "dev.parsentry.discover"
-          "dev.parsentry.web"
-          "dev.egahika.ledger.reviewctl-serve"
-        ];
+        );
       launchdAuditScriptFor =
-        system:
+        system: home:
         let
           pkgs = pkgsFor system;
           lib = pkgs.lib;
-          known = lib.escapeShellArg (lib.concatStringsSep "\n" launchdKnownLabels);
+          known = lib.escapeShellArg (lib.concatStringsSep "\n" (launchdKnownLabels home));
         in
         pkgs.writeShellScriptBin "launchd-audit" ''
           set -eu
@@ -291,9 +292,9 @@
             "$known" /bin/launchctl ${./scripts/check-launchd-labels.sh} /usr/bin/plutil
         '';
       launchdAuditAppFor =
-        system:
+        system: home:
         let
-          script = launchdAuditScriptFor system;
+          script = launchdAuditScriptFor system home;
         in
         {
           type = "app";
@@ -525,11 +526,8 @@
           darwin-rebuild = nix-darwin.packages.${system}.darwin-rebuild;
           script = pkgs.writeShellScriptBin "switch" ''
             set -eu
+            ${requireAir}
             root="''${PRJ_ROOT:-$(${pkgs.git}/bin/git rev-parse --show-toplevel 2>/dev/null || echo "$HOME/dotfiles")}"
-            case "$(/usr/sbin/scutil --get LocalHostName 2>/dev/null)" in
-              Mac-Studio) host=mac-studio; homeHost=hikae@mac-studio ;;
-              *) host=hikae; homeHost=hikae ;;
-            esac
             ref=origin/main
             ${pkgs.git}/bin/git -C "$root" rev-parse --verify -q "$ref" >/dev/null || ref=main
             # 検証した commit だけを build し、作業木の未 commit 変更を適用しない
@@ -540,19 +538,19 @@
               exit 1
             }
             # ユーザー層を先に activate し、OS 層の sudo 失敗で取り残さない
-            home=$(${pkgs.nix}/bin/nix build --no-link --print-out-paths "$flake#homeConfigurations.$homeHost.activationPackage")
+            home=$(${pkgs.nix}/bin/nix build --no-link --print-out-paths "$flake#homeConfigurations.hikae.activationPackage")
             "$home/activate"
-            system=$(${pkgs.nix}/bin/nix build --no-link --print-out-paths "$flake#darwinConfigurations.$host.system")
+            system=$(${pkgs.nix}/bin/nix build --no-link --print-out-paths "$flake#darwinConfigurations.hikae.system")
             if [ "$(readlink /run/current-system)" != "$system" ]; then
               # 非対話で sudo できない場合は pending として報告し、ユーザー層の適用結果を保つ
               # TTY の無い agent 向けに SUDO_ASKPASS (sudo -A) か SWITCH_SUDO_STDIN=1 (sudo -S) を受け付ける
               rebuild="${darwin-rebuild}/bin/darwin-rebuild"
               if [ -n "''${SUDO_ASKPASS:-}" ]; then
-                /usr/bin/sudo -A "$rebuild" switch --flake "$flake#$host"
+                /usr/bin/sudo -A "$rebuild" switch --flake "$flake#hikae"
               elif [ "''${SWITCH_SUDO_STDIN:-}" = 1 ]; then
-                /usr/bin/sudo -S -p "" "$rebuild" switch --flake "$flake#$host"
+                /usr/bin/sudo -S -p "" "$rebuild" switch --flake "$flake#hikae"
               elif [ -t 0 ] || /usr/bin/sudo -n true 2>/dev/null; then
-                /usr/bin/sudo "$rebuild" switch --flake "$flake#$host"
+                /usr/bin/sudo "$rebuild" switch --flake "$flake#hikae"
               else
                 echo "switch: OS layer pending (non-interactive sudo unavailable; set SUDO_ASKPASS or SWITCH_SUDO_STDIN=1); user layer applied" >&2
               fi
@@ -598,39 +596,41 @@
             ${pkgs.pi-coding-agent}/lib/node_modules/pi-monorepo/dist/core/skills.js
           touch "$out"
         '';
-      # Studio 用に生成した zsh の起動ファイルを隔離した HOME で読み、転送 socket の扱いを確かめる
+      # 共通の開発環境の zsh を隔離した HOME で読み、転送 socket の扱いを確かめる
       sshForwardedAgentCheckFor =
         system:
         let
           pkgs = pkgsFor system;
           inherit (nixpkgs) lib;
-          studio = self.homeConfigurations."hikae@mac-studio".config;
-          airSsh = self.homeConfigurations.hikae.config.programs.ssh.settings;
-          sudoers = self.darwinConfigurations.mac-studio.config.security.sudo.extraConfig;
-          sessionVars = studio.home.sessionVariablesPackage;
+          airSsh = airHome.programs.ssh.settings;
+          sessionVars = desktop.home.sessionVariablesPackage;
           # darwin の derivation を Linux で build しないよう、context を外して本文だけを使う
           plain = builtins.unsafeDiscardStringContext;
           startupFile =
             name:
-            pkgs.writeText "studio-${name}" (
+            pkgs.writeText "desktop-${name}" (
               builtins.replaceStrings
                 [ (plain "${sessionVars}/etc/profile.d/hm-session-vars.sh") ]
                 [ "$HOME/hm-session-vars.sh" ]
-                (plain studio.home.file."./.${name}".text)
+                (plain desktop.home.file."./.${name}".text)
             );
           forwardsAgent = lib.filter (n: airSsh.${n}.data ? ForwardAgent) (builtins.attrNames airSsh);
         in
         assert forwardsAgent == [ "mac-studio" ];
-        assert lib.hasInfix ''env_keep += "SSH_AUTH_SOCK"'' sudoers;
-        assert !(lib.hasInfix "SSH_AUTH_SOCK" studio.home.file."./.zshrc".text);
+        assert
+          airSsh.mac-studio.data.ForwardAgent
+          == "${airHome.home.homeDirectory}/Library/Containers/com.maxgoedjen.Secretive.SecretAgent/Data/socket.ssh";
+        assert
+          !(lib.hasInfix "pam_rssh" self.darwinConfigurations.hikae.config.security.pam.services.sudo_local.text);
+        assert !(lib.hasInfix "SSH_AUTH_SOCK" desktop.home.file."./.zshrc".text);
         pkgs.runCommand "ssh-forwarded-agent-test" { } ''
           mkdir home
           cp ${startupFile "zshenv"} home/.zshenv
           cp ${startupFile "zprofile"} home/.zprofile
-          cp ${pkgs.writeText "studio-hm-session-vars" (plain sessionVars.text)} home/hm-session-vars.sh
+          cp ${pkgs.writeText "desktop-hm-session-vars" (plain sessionVars.text)} home/hm-session-vars.sh
           ${pkgs.bash}/bin/bash ${./tests/ssh-forwarded-agent.sh} ${pkgs.zsh}/bin/zsh "$PWD/home" \
-            ${lib.escapeShellArg "${studio.home.homeDirectory}/.local/state/ssh-agent.sock"} \
-            ${lib.escapeShellArg studio.home.sessionVariables.SSH_SIGN_AUTH_SOCK}
+            ${lib.escapeShellArg "${desktop.home.homeDirectory}/.local/state/ssh-agent.sock"} \
+            ${lib.escapeShellArg desktop.home.sessionVariables.SSH_SIGN_AUTH_SOCK}
           touch "$out"
         '';
       launchdAuditCheckFor =
@@ -638,10 +638,10 @@
         let
           pkgs = pkgsFor system;
           lib = pkgs.lib;
-          labels = launchdKnownLabels;
+          labels = launchdKnownLabels airHome;
           knownText = lib.concatStringsSep "\n" labels;
           known = lib.escapeShellArg knownText;
-          script = launchdAuditScriptFor system;
+          script = launchdAuditScriptFor system airHome;
           wrapper = script.text;
         in
         assert lib.elem "dev.egahika.ssh-agent" labels;
@@ -701,7 +701,7 @@
         let
           pkgs = pkgsFor system;
         in
-        builtins.seq (mkHome system "macbook-air").activationPackage.drvPath (
+        builtins.seq self.homeConfigurations.hikae.activationPackage.drvPath (
           pkgs.runCommand "home-eval" { } "touch $out"
         );
       noHomebrewCheckFor =
@@ -720,42 +720,36 @@
         '';
     in
     {
+      lib = { inherit launchdAuditAppFor; };
       darwinConfigurations.hikae = mkDarwin "aarch64-darwin";
       nixosConfigurations = {
         ms-a2 = msA2;
       };
       packages.x86_64-linux.ms-a2-installer-iso = msA2Installer.config.system.build.isoImage;
-      darwinConfigurations.mac-studio = mkDarwinHost "aarch64-darwin" ./hosts/mac-studio/default.nix;
-      homeConfigurations = {
-        hikae = (mkHome "aarch64-darwin" "macbook-air").extendModules {
-          modules = [
+      homeConfigurations.hikae = (mkHome "aarch64-darwin" "macbook-air").extendModules {
+        modules = [
+          ./modules/programs/dotfiles-sync.nix
+          {
+            dotfiles = {
+              ssh.sudoAgentForward = true;
+              ghtkn.readonly = true;
+              aws.enable = false;
+              cloudflare.enable = false;
+              thinClient = true;
+              browserAuth.approver.enable = true;
+            };
+          }
+          (
+            { config, lib, ... }:
+            let
+              # 設定の退避や XDG の移設は writeBoundary より前にも行われる。
+              otherSteps = lib.remove "requireMacBookAir" (builtins.attrNames config.home.activation);
+            in
             {
-              dotfiles = {
-                ssh.sudoAgentForward = true;
-                ghtkn.readonly = true;
-                aws.enable = false;
-                cloudflare.enable = false;
-                thinClient = true;
-                browserAuth.approver.enable = true;
-              };
+              home.activation.requireMacBookAir = lib.hm.dag.entryBefore otherSteps requireAir;
             }
-            (
-              { lib, ... }:
-              {
-                # 開発機に readonly の ghtkn を置くと GitHub へ書けなくなるため Mac Studio では拒否する
-                home.activation.refuseMacStudio = lib.hm.dag.entryBefore [ "checkLinkTargets" ] ''
-                  if [ "$(/usr/sbin/scutil --get LocalHostName 2>/dev/null)" = Mac-Studio ]; then
-                    echo "homeConfigurations.hikae is the macbook-air thin client; use homeConfigurations.\"hikae@mac-studio\" on Mac-Studio" >&2
-                    exit 1
-                  fi
-                '';
-              }
-            )
-          ];
-        };
-        "hikae@mac-studio" = (mkHome "aarch64-darwin" "mac-studio").extendModules {
-          modules = [ ./hosts/mac-studio/home.nix ];
-        };
+          )
+        ];
       };
 
       formatter = nixpkgs.lib.genAttrs [ "aarch64-darwin" "aarch64-linux" "x86_64-linux" ] (
@@ -766,7 +760,7 @@
         system:
         {
           audit = auditAppFor system;
-          launchd-audit = launchdAuditAppFor system;
+          launchd-audit = launchdAuditAppFor system airHome;
           skills-audit = skillsAuditAppFor system;
           telemetry-audit = telemetryAuditAppFor system;
           lint = lintAppFor system;
@@ -797,29 +791,14 @@
             assert !(msA2.config.environment.etc ? "ssh/air-studio-sudo.pub");
             assert !msA2.config.security.pam.sshAgentAuth.enable;
             msA2.pkgs.writeText "ms-a2-no-sudo-agent" "ok";
-          # 鍵ファイルが無い・空のとき pam_rssh は失敗を返す。sufficient なら失敗しても次の pam_tid とパスワードへ進む
-          mac-studio-sudo-agent =
-            let
-              studio = self.darwinConfigurations.mac-studio;
-              air = self.darwinConfigurations.hikae;
-              sudoLocal = host: host.config.security.pam.services.sudo_local.text;
-              managedEtc = map (e: e.target) (builtins.attrValues studio.config.environment.etc);
-            in
-            assert
-              sudoLocal studio == ''
-                auth       optional       ${studio.pkgs.pam-reattach}/lib/pam/pam_reattach.so ignore_ssh
-                auth       sufficient     ${studio.pkgs.pam_rssh}/lib/libpam_rssh.dylib auth_key_file=/etc/ssh/air-studio-sudo.pub
-                auth       sufficient     pam_tid.so
-              '';
-            assert !(builtins.elem "ssh/air-studio-sudo.pub" managedEtc);
-            assert !(nixpkgs.lib.hasInfix "pam_rssh" (sudoLocal air));
-            msA2.pkgs.writeText "mac-studio-sudo-agent" "ok";
+          desktop-eval = builtins.seq desktopHome.activationPackage.drvPath (
+            msA2.pkgs.writeText "desktop-eval" "ok"
+          );
           thin-client-no-toolchain =
             let
               names = c: map nixpkgs.lib.getName c.home.packages;
-              air = names self.homeConfigurations.hikae.config;
-              studio = names self.homeConfigurations."hikae@mac-studio".config;
-              xcode = h: self.darwinConfigurations.${h}.config.dotfiles.xcode;
+              air = names airHome;
+              dev = names desktop;
               tools = [
                 "rustc"
                 "cargo"
@@ -830,23 +809,21 @@
                 "cocoapods"
               ];
             in
-            assert !(xcode "hikae") && xcode "mac-studio";
-            assert builtins.all (t: !(builtins.elem t air) && builtins.elem t studio) tools;
+            assert !self.darwinConfigurations.hikae.config.dotfiles.xcode;
+            assert builtins.all (t: !(builtins.elem t air) && builtins.elem t dev) tools;
             msA2.pkgs.writeText "thin-client-no-toolchain" "ok";
           thin-client-no-aws =
-            let
-              air = self.homeConfigurations.hikae.config;
-            in
-            assert !(air.home.file ? ".aws/config");
-            assert !(air.launchd.agents ? aws-cred-agent);
+            assert !(airHome.home.file ? ".aws/config");
+            assert !(airHome.launchd.agents ? aws-cred-agent);
+            assert desktop.home.file ? ".aws/config";
+            assert desktop.launchd.agents ? aws-cred-agent;
             msA2.pkgs.writeText "thin-client-no-aws" "ok";
           # 書き込み App (ghtkn-hikae) はシンクライアントに置かない (threat-model F7)
           ghtkn-app-tiers =
-            let
-              air = self.homeConfigurations.hikae.config;
-            in
-            assert air.dotfiles.ghtkn.readonly;
-            assert !(nixpkgs.lib.hasInfix "Iv23li4HDmrucWZqsdP4" air.xdg.configFile."ghtkn/ghtkn.yaml".text);
+            assert airHome.dotfiles.ghtkn.readonly;
+            assert
+              !(nixpkgs.lib.hasInfix "Iv23li4HDmrucWZqsdP4" airHome.xdg.configFile."ghtkn/ghtkn.yaml".text);
+            assert !desktop.dotfiles.ghtkn.readonly;
             msA2.pkgs.writeText "ghtkn-app-tiers" "ok";
           ms-a2-no-write-credentials =
             let
@@ -866,28 +843,22 @@
               == "+${msA2.pkgs.bash}/bin/bash ${./hosts/ms-a2/claude-runner-env.sh} ${service.EnvironmentFile}";
             msA2.pkgs.writeText "ms-a2-claude-runner-env" "ok";
           thin-client-no-cloudflare =
-            let
-              air = self.homeConfigurations.hikae.config;
-              studio = self.homeConfigurations."hikae@mac-studio".config;
-            in
-            assert !air.dotfiles.cloudflare.enable;
-            assert air.home.activation ? purgeCloudflareSession;
-            assert studio.dotfiles.cloudflare.enable;
+            assert !airHome.dotfiles.cloudflare.enable;
+            assert airHome.home.activation ? purgeCloudflareSession;
+            assert desktop.dotfiles.cloudflare.enable;
             msA2.pkgs.writeText "thin-client-no-cloudflare" "ok";
           # vault を開くのはシンクライアントだけ。開発機には拡張だけを置く (threat-model F13)
           browser-auth-tiers =
-            let
-              air = self.homeConfigurations.hikae.config;
-              studio = self.homeConfigurations."hikae@mac-studio".config;
-            in
-            assert air.launchd.agents ? browser-auth-approver;
-            assert !(studio.launchd.agents ? browser-auth-approver);
-            assert studio.dotfiles.browserAuth.bridge.enable && !air.dotfiles.browserAuth.bridge.enable;
+            assert airHome.launchd.agents ? browser-auth-approver;
+            assert !(desktop.launchd.agents ? browser-auth-approver);
+            assert desktop.dotfiles.browserAuth.bridge.enable && !airHome.dotfiles.browserAuth.bridge.enable;
             msA2.pkgs.writeText "browser-auth-tiers" "ok";
           # fetch.prune は `git fetch origin main:refs/remotes/origin/main` で origin/main を消す (tests/git-fetch-prune.sh)
           git-no-fetch-prune =
             let
-              homes = map (h: h.config) (builtins.attrValues self.homeConfigurations) ++ [
+              homes = [
+                airHome
+                desktop
                 msA2.config.home-manager.users.hikae
               ];
             in

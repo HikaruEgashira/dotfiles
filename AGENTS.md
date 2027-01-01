@@ -1,6 +1,6 @@
 # Agent Primer — `~/dotfiles`
 
-Nix flake + nix-darwin + home-manager で aarch64-darwin の環境を宣言管理する。nix-darwin がマシン層、home-manager がユーザー層。
+MacBook Air の nix-darwin と Home Manager、ms-a2 の NixOS と共通モジュールを管理する。Mac Studio の構成と適用手順は独立した `~/ghq/github.com/HikaruEgashira/mac-studio/README.md` にある。Studio はこのリポジトリのリビジョンを入力として固定する。
 
 ## どこに書くか
 
@@ -20,23 +20,23 @@ Nix flake + nix-darwin + home-manager で aarch64-darwin の環境を宣言管�
 
 ## コマンド
 
-| コマンド                                                                    | 効果                                                                                                                                                                                                                       |
-| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `nix run .#switch`                                                          | システム更新の適用。sudo で darwin-rebuild を実行する。TTY が無くても `sudo -n` が通ればそのまま進む。通らないときは `SUDO_ASKPASS` か `SWITCH_SUDO_STDIN=1` (stdin からパスワード) を使う。ソフトウェア変更では使わない。 |
-| `nix run .#homeConfigurations.hikae.activationPackage`                      | ソフトウェア層 (home-manager) の適用 (macbook-air)。sudo も OS 層の build も走らない。Mac Studio では activation が拒否する。                                                                                              |
-| `nix fmt` / `nix run .#lint`                                                | 整形 / deadnix + statix + shellcheck                                                                                                                                                                                       |
-| `nix flake check`                                                           | formatter + eval + guards                                                                                                                                                                                                  |
-| `nix run .#update`                                                          | 全 inputs を bump + substitutable gate                                                                                                                                                                                     |
-| `nix run .#audit` / `.#xdg-audit` / `.#launchd-audit` / `.#telemetry-audit` | ledger 集計 / XDG drift / launchd drift / 未分類 telemetry                                                                                                                                                                 |
+| コマンド                                                                    | 効果                                                                                                                                                                                                                           |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `nix run .#switch`                                                          | MacBook Air の OS 更新。sudo で darwin-rebuild を実行する。TTY が無くても `sudo -n` が通ればそのまま進む。通らないときは `SUDO_ASKPASS` か `SWITCH_SUDO_STDIN=1` (stdin からパスワード) を使う。ソフトウェア変更では使わない。 |
+| `nix run .#homeConfigurations.hikae.activationPackage`                      | MacBook Air のユーザー層を適用する。sudo も OS 層の build も走らない。                                                                                                                                                         |
+| `nix fmt` / `nix run .#lint`                                                | 整形 / deadnix + statix + shellcheck                                                                                                                                                                                           |
+| `nix flake check`                                                           | formatter + eval + guards                                                                                                                                                                                                      |
+| `nix run .#update`                                                          | 全 inputs を bump + substitutable gate                                                                                                                                                                                         |
+| `nix run .#audit` / `.#xdg-audit` / `.#launchd-audit` / `.#telemetry-audit` | ledger 集計 / XDG drift / launchd drift / 未分類 telemetry                                                                                                                                                                     |
 
 タスク完了 = commit + push + 必要な適用 + 反映先の確認。
 
 - 適用の要否は変更内容と実機の状態で判断する。変更ファイルの場所だけで OS 適用を決めない。
 - OS 設定・サービスなどに未反映の変更がある場合だけ darwin-rebuild を実行する。OS 適用を伴う switch は sandbox 外で実行する。
-- ユーザー層だけの反映には Home Manager の activationPackage を使い、OS 全体を適用しない。Mac Studio は `homeConfigurations."hikae@mac-studio".activationPackage` を使う。
+- MacBook Air のユーザー層だけの反映には Home Manager の activationPackage を使う。`switch` と activation は冒頭で `LocalHostName` が `MacBook-Air` に完全一致することを確かめる (大文字小文字は区別しない)。Air だけに登録する日次同期もユーザー層の適用時に同じ検査を通る。
 - root installer の追加・変更は darwin-rebuild、Aqua だけなら Home Manager を適用する。
 - docs / この AGENTS.md / CI / tests だけの変更では switch しない。`modules/programs/harness/AGENTS.md` は各端末に配布されるので適用する。
-- 適用は `~/dotfiles` の main から行う。委任された agent が適用してもよい。同時に走った activation は互いの generation を上書きし、main にない変更を適用すると host に残る (#217)。
+- Air への手動適用は `~/dotfiles` の main から行う。ms-a2 は [pull-cd](docs/ms-a2-deploy.md) が main を適用する。委任された agent が適用してもよい。同時に走った activation は互いの generation を上書きし、main にない変更を適用すると host に残る (#217)。
 
 ## 規約
 
