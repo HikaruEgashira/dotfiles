@@ -27,7 +27,7 @@ nix run .#launchd-audit
 | [omlx](omlx/default.nix)         | `dev.egahika.omlx`                | `127.0.0.1:18372` で推論サーバーを起動。[Pi のモデル定義](omlx/pi-models.json) と [oMLX の設定更新](omlx/merge-settings.ts) もここで管理 |
 | [index-01](index-01/default.nix) | `dev.egahika.versailles-index`    | `127.0.0.1:18401` で署名付き録音を受信し、文字起こしを Versailles の下書きに渡す。[ペアリングと疎通確認](index-01/README.md)             |
 
-常駐する 2 サービスの状態と待受アドレスは次の手順で確認できる。T3 Code のログイン時補完や定期ジョブは実行を終えると停止状態に戻る。
+Index 01 の初回配備では、[Tailscale Serve の既存経路と署名検証を確認](index-01/README.md#vpn-の経路)してから VPN 内に `/index-01` を追加する。常駐する 2 サービスの状態と待受アドレスは次の手順で確認できる。T3 Code のログイン時補完や定期ジョブは実行を終えると停止状態に戻る。
 
 ```bash
 for label in dev.egahika.omlx dev.egahika.versailles-index; do

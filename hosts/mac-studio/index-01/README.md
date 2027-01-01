@@ -2,6 +2,19 @@
 
 [Webhook v1](https://developer.repebble.com/index-01/webhooks/) の音声をローカルで処理する。Mac Studio 用の Home Manager 構成が `dev.egahika.versailles-index` を起動する。HTTPS の終端と VPN のアクセス制御はこのジョブの外で行う。転送先は `http://127.0.0.1:18401/index-01`。経路から prefix を取り除くプロキシ用に `POST /` も受ける。`Tailscale-Funnel-Request` を含むリクエストは拒否する。ヘッダーがないことだけでは VPN の利用を証明できないため、公開経路は設けない。
 
+## VPN の経路
+
+Mac Studio の [Home Manager](default.nix) が受信ジョブの登録後に [Tailscale Serve の設定](serve.py) を行う。初回の設定が成功したら、受信サービスの状態ディレクトリに空の `serve-configured` ディレクトリが残る。手動で経路を解除しても、次の Home Manager の適用で再作成されない。
+
+既存の HTTPS 443 で `/` が T3 Code の `http://127.0.0.1:3773` を指し、Funnel とフォアグラウンドの設定がなく、同時に使う経路が競合しない場合だけ `/index-01` を追加する。接続先は `http://127.0.0.1:18401`。事前にループバックで署名なしを 401、Funnel 経由を示すヘッダーを 403 で拒否することを検査する。既存の経路には触れず、同じ転送先なら再設定しない。[Tailscale 1.106.5 の条件付き更新](https://github.com/tailscale/tailscale/blob/v1.106.5/client/local/serve.go#L21-L56) を使い、設定が途中で変わっていたら書き込まない。配備後に Serve の差分と TLS 証明書、署名なしのテストへの応答を照合する。
+
+次のコマンドは Mac Studio のターミナルで実行する。`verify` は VPN の URL で実際に 401 を確認し、接続先を表示する。録音や署名鍵は使わない。初回配備で失敗した場合は `tailscale serve status` で既存の設定を確認し、原因を解消してから `add`、`verify` の順に実行する。競合の通知が出たら既存の設定を確認する。経路の解除には `remove` を使う。対象の転送先が変わっていた場合は削除しない。
+
+```bash
+cd ~/dotfiles/hosts/mac-studio/index-01
+python3 -IB serve.py verify
+```
+
 ## 初回設定と疎通確認
 
 [Mac Studio の Home Manager 構成](../README.md) が [受信ジョブ](default.nix) を登録する。[受信処理](receiver.py) は自動起動し、[ペアリング画面](pair.swift) は手元で起動する。oMLX で `whisper-turbo` が利用できる状態で、次の順に確認する。
@@ -38,4 +51,5 @@ state="$HOME/.local/state/versailles-index"
 ```bash
 python3 -IB tests/mac-studio-index-01.py
 python3 -IB tests/mac-studio-index-01.py --live-sockets
+python3 -IB tests/mac-studio-index-01-serve.py
 ```

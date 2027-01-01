@@ -72,6 +72,8 @@ nix eval --json "$root#homeConfigurations" --apply '
   in
   assert builtins.all exclusive (scripts ++ [ "omlx" "versailles-index" ]);
   assert studio.home.activation ? omlxLimits && !(air.home.activation ? omlxLimits);
+  assert studio.home.activation ? versaillesIndexServe && !(air.home.activation ? versaillesIndexServe);
+  assert builtins.elem "setupLaunchAgents" studio.home.activation.versaillesIndexServe.after;
   assert studio.dotfiles.browserAuth.bridge.enable && !air.dotfiles.browserAuth.bridge.enable;
   assert !(agents ? claude-otel-collector) && !(agents ? claude-otel-refresh);
   assert air.launchd.agents ? claude-otel-collector && air.launchd.agents ? claude-otel-refresh;
@@ -90,4 +92,5 @@ nix eval --json "$root#homeConfigurations" --apply '
       (.[4] | test("^/nix/store/.+/bin/ffmpeg$"))))
 ' >/dev/null
 nix shell --inputs-from "$root" nixpkgs#python3 nixpkgs#ffmpeg --command python3 -IB "$root/tests/mac-studio-index-01.py" --live-sockets
+python3 -IB "$root/tests/mac-studio-index-01-serve.py"
 echo 'ok: studio agents run from the store and classify observations'
