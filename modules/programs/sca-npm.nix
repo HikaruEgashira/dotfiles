@@ -1,8 +1,8 @@
 { pkgs, ... }:
 let
-  verified = pkgs.replaceVars ../../scripts/sca-npm-ci.py { npmCli = "${pkgs.nodejs}/bin/npm"; };
+  verified = pkgs.replaceVars ../../scripts/sca-npm-ci.ts { npmCli = "${pkgs.nodejs}/bin/npm"; };
   replay = pkgs.writeShellScript "approved-npm-ci" ''
-    exec ${pkgs.python3}/bin/python3 ${verified} "$@"
+    exec ${pkgs.bun}/bin/bun --no-install --no-env-file --config=/dev/null ${verified} "$@"
   '';
   dispatch = ../../scripts/sca-npm-dispatch.sh;
   wrapper =
@@ -14,7 +14,7 @@ in
 {
   home.file = {
     ".local/bin/sca-npm-ci" = {
-      source = verified;
+      source = replay;
       executable = true;
     };
     ".config/ai-sandbox/bin/npm".source = wrapper "npm";

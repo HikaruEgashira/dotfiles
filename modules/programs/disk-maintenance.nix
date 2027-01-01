@@ -11,9 +11,11 @@
     config = {
       Label = "dev.egahika.resource-audit";
       ProgramArguments = [
-        "${pkgs.python3}/bin/python3"
-        "-I"
-        "${../../scripts/resource-audit.py}"
+        "${pkgs.bun}/bin/bun"
+        "--no-install"
+        "--no-env-file"
+        "--config=/dev/null"
+        "${../../scripts/resource-audit.ts}"
       ];
       StartInterval = 10 * 60;
       RunAtLoad = true;
@@ -42,7 +44,7 @@
             pkgs.gh
             pkgs.git
             pkgs.podman
-            pkgs.python3
+            pkgs.bun
             pkgs.uv
           ]
           + ":/run/current-system/sw/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";

@@ -18,7 +18,7 @@ Claude / Codex の sandbox からは `~/.aws/config` を参照できる。`~/.aw
 3. **SSO と `credential_process` は同じ profile に置けない。** 同居させると SSO が優先され `credential_process` が無視される (`Error loading SSO Token`)。host 専用の source profile と sandbox 用 profile を分ける必要がある。
 4. **broker は credential を保持しない。** 要求ごとに host の CLI を叩き、CLI 側の SSO cache と assume-role cache が TTL を管理する。passphrase unlock や lock 機構を持たず、SSO session の expiry がそのまま gate になる。
 5. **sandbox の CLI は assume-role できない。** botocore は assume-role の結果を `~/.aws/cli/cache/<hash>.json` に書き、書けないと `Operation not permitted` で失敗する (2026-11-03 に claude sandbox で確認)。`~/.aws/cli` を deny する以上、chain は host 側で解決するしかない。
-6. **依存を増やさない。** `pkgs.python3` は ledger 済みで、socket server と client を 1 ファイルに同居させられる。`socat` + shell は package 追加と error 伝播の弱さ、`aws-sso-cli` / `aws-vault` / `granted` は socket 以外の取得経路 (HTTP localhost / keychain / encrypted cache) が残るため採用しない。
+6. **依存を増やさない。** `pkgs.bun` は ledger 済みで、socket server と client を 1 ファイルに同居させられる。`socat` + shell は package 追加と error 伝播の弱さ、`aws-sso-cli` / `aws-vault` / `granted` は socket 以外の取得経路 (HTTP localhost / keychain / encrypted cache) が残るため採用しない。
 
 ## 信頼境界
 

@@ -693,7 +693,7 @@ let
     pkgs.ripgrep
     pkgs.fd
     pkgs.jq
-    pkgs.python3 # 来歴の署名 (scripts/provenance-attest.py)
+    pkgs.bun # 来歴の署名 (scripts/provenance-attest.ts)
     pkgs.age # direnv の use_secrets
     pkgs.coreutils
     pkgs.tree

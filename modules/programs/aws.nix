@@ -13,8 +13,11 @@ let
   home = config.home.homeDirectory;
   inherit (config.dotfiles.aws) readSocket adminSocket;
   brokerFor = sock: [
-    "${pkgs.python3}/bin/python3"
-    "${./aws/broker.py}"
+    "${pkgs.bun}/bin/bun"
+    "--no-install"
+    "--no-env-file"
+    "--config=/dev/null"
+    "${./aws/broker.ts}"
     "--socket"
     sock
   ];

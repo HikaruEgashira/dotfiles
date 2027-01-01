@@ -81,6 +81,7 @@ printf '%s\n' "$*" >>"$GHQ_CLEAN_TEST_LOG"
 exit "${GHQ_CLEAN_TEST_STATUS:-0}"
 EOF
 chmod +x "$GHQ_CLEAN_SCRIPT"
+ln -s "$(command -v bun)" "$tmp/bin/bun"
 export PATH="$tmp/bin:/usr/bin:/bin"
 
 cat >"$tmp/bin/df" <<'EOF'
@@ -169,7 +170,7 @@ out=$(TARGET_PCT=0 bash "$script")
 grep -q "増加: $artex" <<<"$out" || fail "前回比の増加を表示しない"
 grep -Fq "増加: $HOME/.omlx/" <<<"$out" && fail "旧 3 項目 TSV に無い oMLX 列を増加と表示した"
 grep -q "増加: $HOME/.local/share/containers" <<<"$out" && fail "増えていない項目を増加と表示した"
-week_ago=$(python3 -c 'import datetime as d; print(d.date.today() - d.timedelta(days=7))')
+week_ago=$(bun --no-install -e 'const d=new Date(); d.setDate(d.getDate()-7); console.log(d.toLocaleDateString("sv-SE"))')
 awk -F'\t' -v OFS='\t' -v day="$week_ago" '{ $1 = day; print }' "$sizes" >"$sizes.new" && mv "$sizes.new" "$sizes"
 TARGET_PCT=0 bash "$script" >/dev/null
 [ "$(wc -l <"$sizes" | tr -d ' ')" -eq 2 ] || fail "ちょうど 7 日前の記録の後に追記していない"
@@ -245,7 +246,9 @@ bash "$script" --podman-prune
 
 # nix が無い環境では nix の段を飛ばす (PATH 依存で store を触らない)
 rm -f "$tmp/gc.log" "$tmp/nix.log"
-out=$(PATH="/usr/bin:/bin" TARGET_PCT=100 bash "$script") && fail "目標未達で 0 終了した"
+mkdir -p "$tmp/no-nix"
+ln -s "$(command -v bun)" "$tmp/no-nix/bun"
+out=$(PATH="$tmp/no-nix:/usr/bin:/bin" TARGET_PCT=100 bash "$script") && fail "目標未達で 0 終了した"
 grep -q 'nix: ' <<<"$out" && fail "nix 不在時に nix の段を実行した"
 [ ! -e "$tmp/gc.log" ] || fail "nix 不在時に nix-collect-garbage を呼んだ"
 
@@ -264,4 +267,4 @@ out=$(GHQ_CLEAN_TEST_STATUS=1 TARGET_PCT=0 bash "$script" 2>&1)
 grep -q 'ghq clone report failed' <<<"$out" || fail "clone report failure がmaintenanceを止めたことを報告しない"
 
 echo "OK: disk-maintenance"
-python3 -IB "$root/tests/resource-audit.py"
+bun --no-install "$root/tests/resource-audit.ts"

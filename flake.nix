@@ -221,7 +221,7 @@
               | ${pkgs.jq}/bin/jq -r 'sort_by(.purpose, .name) | .[] | [.purpose, .source, .name, .reason] | @tsv' \
               | ${pkgs.gawk}/bin/awk -F'\t' '{ printf "  %-8s %-9s %-32s %s\n", $1, $2, $3, $4 }'
             echo ""
-            exec ${pkgs.python3}/bin/python3 ${./scripts/gh_extensions.py} \
+            exec ${pkgs.bun}/bin/bun --no-install --no-env-file --config=/dev/null ${./scripts/gh_extensions.ts} \
               "''${XDG_DATA_HOME:-$HOME/.local/share}/gh/extensions"
           '';
         in
@@ -533,7 +533,7 @@
             # 検証した commit だけを build し、作業木の未 commit 変更を適用しない
             rev=$(${pkgs.git}/bin/git -C "$root" rev-parse --verify HEAD)
             flake="git+file://$root?rev=$rev"
-            PATH="${pkgs.openssh}/bin:${pkgs.git}/bin:$PATH" ${pkgs.python3}/bin/python3 -I ${./scripts/provenance-verify.py} --root "$root" --signers-ref "$ref" --rev "$rev" || {
+            PATH="${pkgs.openssh}/bin:${pkgs.git}/bin:$PATH" ${pkgs.bun}/bin/bun --no-install --no-env-file --config=/dev/null ${./scripts/provenance-verify.ts} --root "$root" --signers-ref "$ref" --rev "$rev" || {
               echo "switch: provenance verification failed; not applying" >&2
               exit 1
             }
@@ -566,7 +566,7 @@
         let
           pkgs = pkgsFor system;
           script = pkgs.writeShellScriptBin "telemetry-audit" ''
-            exec ${pkgs.python3}/bin/python3 -I ${./scripts/telemetry-scan.py} ${./lib/telemetry-ledger.json} "$@" \
+            exec ${pkgs.bun}/bin/bun --no-install --no-env-file --config=/dev/null ${./scripts/telemetry-scan.ts} ${./lib/telemetry-ledger.json} "$@" \
               "$HOME/.nix-profile/bin" "$HOME/.local/share/aquaproj-aqua/pkgs" /Applications "$HOME/Applications"
           '';
         in
@@ -580,8 +580,8 @@
           pkgs = pkgsFor system;
         in
         pkgs.runCommand "telemetry-scan-test" { } ''
-          ${pkgs.bash}/bin/bash ${./tests/telemetry-scan.sh} ${pkgs.python3}/bin/python3 \
-            ${./scripts/telemetry-scan.py} ${./lib/telemetry-ledger.json}
+          ${pkgs.bash}/bin/bash ${./tests/telemetry-scan.sh} ${pkgs.bun}/bin/bun \
+            ${./scripts/telemetry-scan.ts} ${./lib/telemetry-ledger.json}
           touch "$out"
         '';
       skillsAuditCheckFor =

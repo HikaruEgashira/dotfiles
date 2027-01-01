@@ -1,7 +1,7 @@
 { pkgs, ... }:
 let
-  program = ./release-canary.py;
-  command = "${pkgs.python3}/bin/python3 ${program}";
+  program = ./release-canary.ts;
+  command = "${pkgs.bun}/bin/bun --no-install --no-env-file --config=/dev/null ${program}";
 in
 {
   systemd.services.hikaevi-release-canary = {

@@ -9,7 +9,7 @@ let
   scan = pkgs.writeShellScript "telemetry-audit-bg" ''
     log="${config.xdg.stateHome}/telemetry-audit.log"
     mkdir -p "$(dirname "$log")"
-    if ! ${pkgs.python3}/bin/python3 -I ${../../scripts/telemetry-scan.py} ${../../lib/telemetry-ledger.json} \
+    if ! ${pkgs.bun}/bin/bun --no-install --no-env-file --config=/dev/null ${../../scripts/telemetry-scan.ts} ${../../lib/telemetry-ledger.json} \
       "$HOME/.nix-profile/bin" "$HOME/.local/share/aquaproj-aqua/pkgs" /Applications "$HOME/Applications" >"$log" 2>&1; then
       if [ -x /usr/bin/osascript ]; then
         /usr/bin/osascript -e 'display notification "未分類の telemetry を検出: ${config.xdg.stateHome}/telemetry-audit.log" with title "telemetry-audit"'

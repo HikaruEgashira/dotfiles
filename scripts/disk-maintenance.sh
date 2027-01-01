@@ -120,7 +120,7 @@ pnpm_fallback_stores() {
 
 measure_disk() {
   local values
-  values=$(python3 -I "$script_dir/resource-audit.py" --disk-sample)
+  values=$(bun --no-install --no-env-file --config=/dev/null "$script_dir/resource-audit.ts" --disk-sample)
   read -r available_mib free_pct <<<"$values"
 }
 
@@ -565,13 +565,15 @@ report_candidates() {
 
 report_ghq_candidates() {
   local script
-  script=${GHQ_CLEAN_SCRIPT:-$script_dir/ghq-clean.py}
-  [ -x "$script" ] || {
-    echo "ghq clone report unavailable: $script is not executable" >&2
+  script=${GHQ_CLEAN_SCRIPT:-$script_dir/ghq-clean.ts}
+  local -a runner=("$script")
+  [ -n "${GHQ_CLEAN_SCRIPT:-}" ] || runner=(bun --no-install --no-env-file --config=/dev/null "$script")
+  [ -f "$script" ] || {
+    echo "ghq clone report unavailable: $script missing" >&2
     return 0
   }
   echo "==> ghq: clone retention inventory (dry-run)"
-  if ! "$script" --dry-run; then
+  if ! "${runner[@]}" --dry-run; then
     echo "ghq clone report failed; no clone removal was attempted" >&2
   fi
 }
