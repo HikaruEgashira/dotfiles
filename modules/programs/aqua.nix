@@ -29,7 +29,7 @@ in
       SAKANA_DISABLE_AUTOUPDATE = "1";
       FLY_NO_UPDATE_CHECK = "1";
     };
-    activation.installAquaLinks = lib.hm.dag.entryBetween [ "writeBoundary" ] [ "setupLaunchAgents" ] ''
+    activation.installAquaLinks = lib.hm.dag.entryBetween [ "setupLaunchAgents" ] [ "writeBoundary" ] ''
       AQUA_GLOBAL_CONFIG=${lib.escapeShellArg aquaConfig} \
       AQUA_POLICY_CONFIG=${lib.escapeShellArg aquaPolicy} \
       AQUA_ROOT_DIR=${lib.escapeShellArg aquaRoot} \
