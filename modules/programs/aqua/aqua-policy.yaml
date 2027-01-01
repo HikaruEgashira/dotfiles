@@ -29,3 +29,5 @@ packages:
     registry: local
   - name: areal-project/AReaL-Harness
     registry: local
+  - name: nyosegawa/speech.cpp
+    registry: local

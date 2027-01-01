@@ -36,3 +36,5 @@ packages:
     registry: local
   - name: areal-project/AReaL-Harness@v0.1.41
     registry: local
+  - name: nyosegawa/speech.cpp@v0.21.0
+    registry: local
