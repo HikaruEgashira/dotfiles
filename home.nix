@@ -27,6 +27,7 @@
     ./modules/programs/harness/codex.nix
     ./modules/programs/harness/opencode.nix
     ./modules/programs/harness/pi.nix
+    ./modules/programs/harness/areal.nix
     ./modules/programs/cmux.nix
     ./modules/programs/herdr.nix
     ./modules/programs/harness/hermes.nix

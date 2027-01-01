@@ -112,6 +112,7 @@ let
     "${home}/.config/git/hooks"
     "${home}/.claude/CLAUDE.md"
     "${home}/.codex/AGENTS.md"
+    "${home}/.config/areal/AGENTS.md"
     "${home}/.config/opencode/AGENTS.md"
     "${home}/.pi/agent/APPEND_SYSTEM.md"
     "${home}/.claude/settings.json"

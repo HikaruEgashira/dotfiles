@@ -1,6 +1,16 @@
 {
   "checksums": [
     {
+      "id": "github_release/github.com/areal-project/AReaL-Harness/v0.1.41/areal-harness-v0.1.41-aarch64-apple-darwin.tar.gz",
+      "checksum": "43CDE13A2B9236CFA158094C2DAC3F364C71F6FF7FC2B1937E5B5C5F4A92E8B5",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/areal-project/AReaL-Harness/v0.1.41/areal-harness-v0.1.41-x86_64-unknown-linux-gnu.tar.gz",
+      "checksum": "9FA764EB61BF8AB2CF3CB2BC149F2026C38B3360CD718569D215008695E4DFDF",
+      "algorithm": "sha256"
+    },
+    {
       "id": "github_release/github.com/HikaruEgashira/nuphy-air60-v2-tools/v0.9.0/nuphy-air60-v2-tools-macos-arm64.tar.gz",
       "checksum": "06F38D46530E7C80BB2636E139FAD18C4035A4438C1F7DDEB1BBFD6A1E6B996A",
       "algorithm": "sha256"
