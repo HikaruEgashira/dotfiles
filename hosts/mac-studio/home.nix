@@ -3,6 +3,7 @@
     ./omlx
     ./agents
     ./index-01
+    ./sync
   ];
 
   disabledModules = [ ../../modules/programs/claude-otel.nix ];
