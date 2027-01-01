@@ -65,7 +65,7 @@ in
         text = ''
           #!${pkgs.runtimeShell}
           set -eu
-          exec ${pkgs.python3}/bin/python3 -I ${./areal/acp-shim.py} \
+          exec ${pkgs.bun}/bin/bun --no-install ${./areal/acp-shim.ts} \
             ${lib.escapeShellArg "${config.xdg.dataHome}/aquaproj-aqua/bin/areal"} "$@"
         '';
       };
