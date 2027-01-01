@@ -164,6 +164,16 @@
       "id": "http/registry.npmjs.org/@opencode/cli-linux-x64/-/cli-linux-x64-2.6.7.tgz",
       "checksum": "FDDE270813C51927D3B1344F91465C253B92141C476639B72048BE7A4448A1AB",
       "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/nyosegawa/speech.cpp/v0.21.0/speech-0.21.0-macos-arm64-metal.zip",
+      "checksum": "8927E140639AA77828A46D24E2F1962727174620601642D24DCAFB90831CCB70",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/nyosegawa/speech.cpp/v0.21.0/speech-0.21.0-linux-x64-cpu.zip",
+      "checksum": "A73615C7219E5926743D4EEA4336DDF067781F3AA94A6595168451B4C0F8C691",
+      "algorithm": "sha256"
     }
   ]
 }
