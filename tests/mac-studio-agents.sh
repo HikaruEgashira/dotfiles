@@ -81,8 +81,10 @@ nix eval --json "$root#homeConfigurations" --apply '
     programs = map (name: (builtins.getAttr name agents).config.ProgramArguments) scripts;
     omlx = agents.omlx.config.ProgramArguments;
     receiver = agents.versailles-index.config;
+    serve = studio.home.activation.versaillesIndexServe.data;
   }
-' | jq -e '
+' >"$tmp/studio.json"
+jq -e '
   all(.programs[]; last | startswith("/nix/store/")) and
   .omlx[-5:] == ["--host", "127.0.0.1", "--port", "18372", "--headless"] and
   (.receiver |
@@ -90,7 +92,47 @@ nix eval --json "$root#homeConfigurations" --apply '
     (.ProgramArguments | length == 5 and (.[0] | test("^/nix/store/.+/bin/python3$")) and
       .[1:3] == ["-I", "-B"] and (.[3] | test("^/nix/store/.+-versailles-index[.]py$")) and
       (.[4] | test("^/nix/store/.+/bin/ffmpeg$"))))
-' >/dev/null
+' "$tmp/studio.json" >/dev/null
+
+# DNS や証明書を確認できなかったとき、次の適用で経路を再設定しない。
+jq -r .serve "$tmp/studio.json" >"$tmp/activate"
+(
+  export HOME="$tmp/home"
+  unset DRY_RUN_CMD
+  marker="$HOME/.local/state/versailles-index/serve-configured"
+  umask 077
+  mkdir -p "${marker%/*}"
+  # shellcheck disable=SC2329 # Home Manager calls run from the sourced activation.
+  run() {
+    case "$1" in
+    /bin/mkdir)
+      [[ $4 == "$marker" || $4 == "$marker/verified" ]] || exit 1
+      mkdir -m 700 "$4"
+      ;;
+    */bin/python3)
+      [[ $2 == -IB && $3 == /nix/store/*-serve.py ]] || exit 1
+      echo "$4" >>"$tmp/actions"
+      [ "$4" != "${refuse:-}" ]
+      ;;
+    *) exit 1 ;;
+    esac
+  }
+  activate_test() {
+    # shellcheck disable=SC1091
+    source "$tmp/activate"
+  }
+  DRY_RUN_CMD="echo" activate_test
+  [ ! -e "$tmp/actions" ]
+  refuse=add activate_test
+  [ ! -e "$marker" ]
+  refuse=verify activate_test
+  [ -d "$marker" ]
+  [ ! -e "$marker/verified" ]
+  activate_test
+  [ -d "$marker/verified" ]
+  activate_test
+  [ "$(xargs <"$tmp/actions")" = "add add verify verify" ]
+)
 nix shell --inputs-from "$root" nixpkgs#python3 nixpkgs#ffmpeg --command python3 -IB "$root/tests/mac-studio-index-01.py" --live-sockets
 python3 -IB "$root/tests/mac-studio-index-01-serve.py"
 echo 'ok: studio agents run from the store and classify observations'

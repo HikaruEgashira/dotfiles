@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 from email.parser import BytesHeaderParser
+import errno
 from hashlib import sha256
 import importlib.util
 from io import BytesIO
@@ -219,11 +220,57 @@ class ServeTests(unittest.TestCase):
 
     def test_bad_certificate_stops_without_retry_or_change(self):
         self.states = [AFTER]
-        self.https.return_value.request.side_effect = ssl.SSLCertVerificationError()
-        with self.assertRaises(ssl.SSLCertVerificationError):
+        error = ssl.SSLCertVerificationError(1, "private certificate detail")
+        error.verify_code = 20
+        self.https.return_value.request.side_effect = error
+        with self.assertRaisesRegex(app.Refuse, "Serve HTTPS self-check.*TLS certificate verification.*verify_code=20") as ctx:
             app.manage("verify")
+        self.assertNotIn("private", str(ctx.exception))
         self.https.assert_called_once()
         self.https.return_value.close.assert_called_once()
+        self.assertFalse(self.mutations)
+
+    def test_https_error_classification_and_redaction(self):
+        for error, detail in (
+            (socket.gaierror(socket.EAI_NONAME, "private DNS"), f"DNS lookup (errno={socket.EAI_NONAME})"),
+            (ConnectionRefusedError(errno.ECONNREFUSED, "private address"), f"ECONNREFUSED (errno={errno.ECONNREFUSED})"),
+            (TimeoutError("private timeout"), "timeout"),
+            (ssl.SSLError(1, "private SSL"), "TLS (errno=1)"),
+            (app.HTTPException("private header"), "HTTP protocol"),
+        ):
+            with self.subTest(detail=detail):
+                self.states = [AFTER]
+                self.codes = [401, 403]
+                self.https.reset_mock()
+                self.https.return_value.request.side_effect = error
+                with self.assertRaises(app.Refuse) as ctx:
+                    app.manage("verify")
+                self.assertEqual(str(ctx.exception), f"Serve HTTPS self-check failed during {detail}.")
+                self.https.return_value.request.assert_called_once()
+                self.https.return_value.close.assert_called_once()
+        self.assertFalse(self.mutations)
+
+    def test_serve_and_local_bridge_errors_have_distinct_stages(self):
+        self.states = [AFTER]
+        denied = PermissionError(errno.EPERM, "private socket")
+        with patch.object(app.LocalAPI, "connect", side_effect=denied):
+            with self.assertRaisesRegex(app.Refuse, "Tailscale LocalAPI GET.*EPERM") as ctx:
+                app.manage("verify")
+            self.assertNotIn("private", str(ctx.exception))
+        for codes, stage in (([503], "signature"), ([401, 503], "Funnel")):
+            self.states = [AFTER]
+            self.codes = codes
+            with self.assertRaisesRegex(app.Refuse, f"Local bridge {stage} check.*HTTP 503"):
+                app.manage("verify")
+        self.assertFalse(self.mutations)
+        self.https.assert_not_called()
+
+    def test_self_check_shows_only_status_on_unexpected_body(self):
+        self.states = [AFTER]
+        self.https_response.read.return_value = b"private upstream response"
+        with self.assertRaisesRegex(app.Refuse, "Serve HTTPS self-check.*HTTP 401") as ctx:
+            app.manage("verify")
+        self.assertNotIn("private", str(ctx.exception))
         self.assertFalse(self.mutations)
 
     def test_unsafe_or_unclear_input(self):
