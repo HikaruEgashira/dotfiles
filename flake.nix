@@ -69,17 +69,6 @@
           ];
         };
 
-      mkStudioHome = (mkHome "aarch64-darwin" "mac-studio").extendModules {
-        modules = [
-          ./modules/programs/omlx
-          ./modules/programs/studio-agents
-          {
-            disabledModules = [ ./modules/programs/claude-otel.nix ];
-            dotfiles.browserAuth.bridge.enable = true;
-          }
-        ];
-      };
-
       mkDarwin = system: mkDarwinHost system ./hosts/macbook-air/default.nix;
 
       mkDarwinHost =
@@ -764,7 +753,9 @@
             )
           ];
         };
-        "hikae@mac-studio" = mkStudioHome;
+        "hikae@mac-studio" = (mkHome "aarch64-darwin" "mac-studio").extendModules {
+          modules = [ ./hosts/mac-studio/home.nix ];
+        };
       };
 
       formatter = nixpkgs.lib.genAttrs [ "aarch64-darwin" "aarch64-linux" "x86_64-linux" ] (

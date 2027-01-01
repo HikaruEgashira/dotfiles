@@ -26,7 +26,7 @@ import unittest
 import wave
 
 ROOT = Path(__file__).resolve().parents[1]
-SPEC = importlib.util.spec_from_file_location("index", ROOT / "modules/programs/studio-agents/versailles-index.py")
+SPEC = importlib.util.spec_from_file_location("index", ROOT / "hosts/mac-studio/index-01/receiver.py")
 app = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(app)
 FFMPEG = shutil.which("ffmpeg")

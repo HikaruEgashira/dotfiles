@@ -2,8 +2,8 @@ import { beforeEach, afterEach, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { applyLimits } from "../modules/programs/omlx/merge-settings";
-import pi from "../modules/programs/omlx/pi-models.json";
+import { applyLimits } from "../hosts/mac-studio/omlx/merge-settings";
+import pi from "../hosts/mac-studio/omlx/pi-models.json";
 
 const limits = {
   cache: { hot_cache_max_size: "8GB" },
@@ -110,7 +110,7 @@ for (const invalid of [
     const result = Bun.spawnSync(
       [
         process.execPath,
-        join(import.meta.dir, "../modules/programs/omlx/merge-settings.ts"),
+        join(import.meta.dir, "../hosts/mac-studio/omlx/merge-settings.ts"),
         JSON.stringify(limits),
       ],
       { env: { ...process.env, HOME: home } },

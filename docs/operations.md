@@ -112,6 +112,8 @@ ssh ms-a2 'nixos-version --configuration-revision; systemctl --user status gypxy
 
 ### 2.2 新しい program を足す (設定が必要なもの)
 
+Mac Studio 固有のサービスは [hosts/mac-studio/home.nix](../hosts/mac-studio/home.nix) から読み込む。[Studio の構成と適用手順](../hosts/mac-studio/README.md) に入口と検査をまとめている。共通の program は次の手順で追加する。
+
 1. `modules/programs/<NAME>.nix` を作成。
 2. `home.nix` の `imports` にパスを追加。
 3. `nix flake check --accept-flake-config` で eval 通過を確認。
@@ -178,7 +180,7 @@ global は `(State = 1)` または `(State = 2)`、stealth は `on`、blockall �
 
 **画面共有とリモートマネージメントは再起動後も無効に保つ。** PF の再読込や再起動で専用ルールが消える。消失中も全非 loopback 経路の TCP 5900 を遮断できる独立した制御を検証するまで、試験目的でも起動しない。ALF の blockall は維持するが、これだけで画面共有の遮断を保証しない。このモジュールは専用ファイルだけを配布する。自動ロードや監視による再起動を行わない。監視から停止までの間にも接続が成立し得る。
 
-1. Studio の「システム設定 → 一般 → 共有」で両サービスがオフ、`sudo lsof -nP -iTCP:5900 -sTCP:LISTEN` が空であることを確認する。`launchctl print-disabled system` で `com.apple.screensharing` が disabled、`launchctl print system/com.apple.screensharing` で未登録を確認する。配布を承認した後に Studio の `~/dotfiles` の main から `nix run .#switch` で配布する。switch は ALF 等の他の OS 設定も再適用する。配布前の構文検査には `bash tests/screen-sharing-firewall.sh` を使う。
+1. Studio の「システム設定 → 一般 → 共有」で両サービスがオフ、`sudo lsof -nP -iTCP:5900 -sTCP:LISTEN` が空であることを確認する。`launchctl print-disabled system` で `com.apple.screensharing` が disabled、`launchctl print system/com.apple.screensharing` で未登録を確認する。配布を承認した後に Studio の `~/dotfiles` の main から `nix run .#switch` で配布する。switch は ALF 等の他の OS 設定も再適用する。配布前の構文検査には `bash tests/mac-studio-screen-sharing-firewall.sh` を使う。
 2. 後日の試験時はローカルコンソールで次を順に実行する。各段階で異常があれば中止する。Apple 標準の `/etc/pf.conf` と実効フィルタの両方に `anchor "com.apple/*"` があり、専用 anchor が未使用であることを確認する。既存の TCP 5900 state は新規ルールを迂回し得る。該当接続を終了して state の消滅を待つ。全 state は消去しない。
 
    ```sh
@@ -251,7 +253,7 @@ mac-studio の sudo は、macbook-air の Secure Enclave にある鍵で署名�
 | ------------------ | ---------------------------------------------------------------------- | ---------------------------------------------------------------- |
 | 鍵 (macbook-air)   | Secretive が Secure Enclave に鍵を作り、署名ごとに Touch ID を要求する | `modules/darwin/native-apps.nix` (`dotfiles.secretive`)          |
 | 転送 (macbook-air) | `mac-studio` だけに `ForwardAgent <Secretive socket>` を付ける         | `modules/programs/ssh.nix` (`dotfiles.ssh.sudoAgentForward`)     |
-| mac-studio         | `sudo_local` に `pam_rssh`、その後に `pam_tid`                         | `modules/darwin/sudo-agent-auth.nix`                             |
+| mac-studio         | `sudo_local` に `pam_rssh`、その後に `pam_tid`                         | `hosts/mac-studio/sudo-agent-auth.nix`                           |
 | 信頼する公開鍵     | 1 行 1 鍵                                                              | mac-studio の `/etc/ssh/air-studio-sudo.pub` (GitHub に置かない) |
 
 鍵に Secretive を使う理由: macOS の FIDO 系鍵 (`ecdsa-sk`) は外部 authenticator を前提にしており、Secure Enclave で使うには Apple 版 ssh 専用の middleware が要る。このリポジトリは nixpkgs の openssh を使うため、その middleware を使えない。Secretive は agent として動くので ssh の実装に依存せず、鍵ごとに「署名のたびに認証」を強制できる。
@@ -260,7 +262,7 @@ mac-studio の sudo は、macbook-air の Secure Enclave にある鍵で署名�
 
 認証の順序は、転送鍵、Touch ID (mac-studio の手元だけ)、パスワードの順になる。鍵を失くしたときや転送が無いときはパスワードで入れる。mac-studio の `pam_reattach` には `ignore_ssh` を渡す。渡さないと、SSH 越しの sudo で `pam_tid` が mac-studio の画面側で Touch ID を待って止まる。
 
-nixpkgs の `pam_rssh` は nixpkgs の openpam にリンクしている。macOS の `/usr/lib/libpam.2.dylib` が作った handle を渡して `pam_sm_authenticate` を直接呼び、互換性を確かめた。結果は、登録済みの鍵で `PAM_SUCCESS`、別の鍵で `7`、agent が無いときに `9` で、クラッシュはしなかった。nixpkgs を bump して挙動が変わった場合は、`modules/darwin/sudo-agent-auth.nix` の import を外して pam_tid とパスワードに戻す。
+nixpkgs の `pam_rssh` は nixpkgs の openpam にリンクしている。macOS の `/usr/lib/libpam.2.dylib` が作った handle を渡して `pam_sm_authenticate` を直接呼び、互換性を確かめた。結果は、登録済みの鍵で `PAM_SUCCESS`、別の鍵で `7`、agent が無いときに `9` で、クラッシュはしなかった。nixpkgs を bump して挙動が変わった場合は、`hosts/mac-studio/sudo-agent-auth.nix` の import を外して pam_tid とパスワードに戻す。
 
 初回と交換時の手順:
 

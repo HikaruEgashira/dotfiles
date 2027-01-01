@@ -7,6 +7,7 @@
 ## 構成
 
 - マシン層の入口は `hosts/macbook-air/default.nix` と `hosts/mac-studio/default.nix`。各ホストの module を `mkDarwinHost` に渡し、`darwinConfigurations` に登録する。
+- Mac Studio のユーザー層は共通の `home.nix` に [hosts/mac-studio/home.nix](../../../hosts/mac-studio/home.nix) を加える。[Studio の構成と適用手順](../../../hosts/mac-studio/README.md) に専用のジョブとテストをまとめている。
 - Mac の OS 設定を反映する `nix run .#switch` は、[署名された来歴の検証](../../operations.md#反映前の来歴検証) に失敗すると何も適用しない。検証後にユーザー層を activate し、OS 層に差分があるときだけ `sudo darwin-rebuild switch` を実行する。TTY が無い場合は `sudo -n` が通るか、`SUDO_ASKPASS` または `SWITCH_SUDO_STDIN=1` があれば進む。いずれも使えなければ、ユーザー層を適用して OS 層は pending として報告する。
 - ユーザー層だけを反映するときは `~/dotfiles` の main から Air では `nix run .#homeConfigurations.hikae.activationPackage`、Studio では `nix run '.#homeConfigurations."hikae@mac-studio".activationPackage'` を使う。毎日 09:00 の `dotfiles-sync` は GitHub の main のコミットを固定し、OS 層の build と `pending` の判定を済ませてからユーザー層を適用する。
 - system extension を含む app は `modules/darwin/native-apps.nix` が上流 pkg の hash・installer 署名・app 署名を検証する。
