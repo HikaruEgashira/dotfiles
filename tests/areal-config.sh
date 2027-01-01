@@ -4,9 +4,17 @@
 set -euo pipefail
 
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-script="$root/modules/programs/harness/areal/merge-config.py"
+script="$root/modules/programs/harness/areal/merge-config.ts"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+
+run_bun() {
+  if command -v bun >/dev/null 2>&1; then
+    bun --no-install "$@"
+  else
+    nix shell --inputs-from "$root" nixpkgs#bun --command bun --no-install "$@"
+  fi
+}
 
 payload='{
   "endpoint": "http://127.0.0.1:18372/v1/chat/completions",
@@ -19,19 +27,19 @@ payload='{
 
 # 1. 新規作成
 target="$tmp/areal/config.toml"
-python3 -I "$script" "$target" "$payload"
-python3 - "$target" <<'PY'
-import sys, tomllib
-with open(sys.argv[1], "rb") as f:
-    doc = tomllib.load(f)
-assert doc["schema_version"] == 2
-assert doc["model"]["provider"] == "omlx"
-assert doc["model"]["name"] == "ds4f"
-omlx = doc["model"]["providers"]["omlx"]
-assert omlx["endpoint"] == "http://127.0.0.1:18372/v1/chat/completions"
-assert omlx["models"][0]["id"] == "ds4f"
-assert omlx["models"][0]["capabilities"]["reasoning_effort_options"] == ["low", "medium", "high"]
-PY
+run_bun "$script" "$target" "$payload"
+run_bun -e '
+import * as fs from "node:fs";
+const doc = Bun.TOML.parse(fs.readFileSync(process.argv[1]!, "utf8")) as any;
+if (doc.schema_version !== 2) throw new Error("schema_version");
+if (doc.model.provider !== "omlx" || doc.model.name !== "ds4f") throw new Error("default model");
+const omlx = doc.model.providers.omlx;
+if (omlx.endpoint !== "http://127.0.0.1:18372/v1/chat/completions") throw new Error("endpoint");
+if (omlx.models[0].id !== "ds4f") throw new Error("model id");
+if (JSON.stringify(omlx.models[0].capabilities.reasoning_effort_options) !== JSON.stringify(["low", "medium", "high"])) {
+  throw new Error("reasoning options");
+}
+' "$target"
 
 # 2. 既存プロバイダと明示選択デフォルトを保持
 cat >"$target" <<'TOML'
@@ -46,22 +54,20 @@ name = "Company"
 protocol = "chat-completions"
 endpoint = "https://gateway.example.com/v1/chat/completions"
 TOML
-python3 -I "$script" "$target" "$payload"
-python3 - "$target" <<'PY'
-import sys, tomllib
-with open(sys.argv[1], "rb") as f:
-    doc = tomllib.load(f)
-assert doc["model"]["provider"] == "company"
-assert doc["model"]["name"] == "gpt-5"
-assert doc["model"]["providers"]["company"]["name"] == "Company"
-assert doc["model"]["providers"]["omlx"]["models"][0]["id"] == "ds4f"
-PY
+run_bun "$script" "$target" "$payload"
+run_bun -e '
+import * as fs from "node:fs";
+const doc = Bun.TOML.parse(fs.readFileSync(process.argv[1]!, "utf8")) as any;
+if (doc.model.provider !== "company" || doc.model.name !== "gpt-5") throw new Error("preserved default");
+if (doc.model.providers.company.name !== "Company") throw new Error("preserved company");
+if (doc.model.providers.omlx.models[0].id !== "ds4f") throw new Error("merged omlx");
+' "$target"
 
 # 3. symlink は拒否
 ln -s "$target" "$tmp/link.toml"
-if python3 -I "$script" "$tmp/link.toml" "$payload" 2>/dev/null; then
+if run_bun "$script" "$tmp/link.toml" "$payload" 2>/dev/null; then
   echo "FAIL: symlink target was accepted" >&2
   exit 1
 fi
 
-echo "ok: areal config merge preserves existing providers and writes valid omlx config"
+echo "ok: areal config merge (bun) preserves existing providers and writes valid omlx config"

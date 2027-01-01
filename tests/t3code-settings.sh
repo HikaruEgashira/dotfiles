@@ -4,9 +4,17 @@
 set -euo pipefail
 
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-script="$root/modules/programs/t3code/merge-settings.py"
+script="$root/modules/programs/t3code/merge-settings.ts"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+
+run_bun() {
+  if command -v bun >/dev/null 2>&1; then
+    bun --no-install "$@"
+  else
+    nix shell --inputs-from "$root" nixpkgs#bun --command bun --no-install "$@"
+  fi
+}
 
 payload='{
   "instanceId": "acpRegistry_areal",
@@ -21,7 +29,7 @@ payload='{
 
 # 1. 新規作成
 target="$tmp/new/settings.json"
-python3 -I "$script" "$target" "$payload"
+run_bun "$script" "$target" "$payload"
 jq -e '
   .providerInstances.acpRegistry_areal.driver == "acpRegistry"
   and .providerInstances.acpRegistry_areal.displayName == "AReaL"
@@ -57,7 +65,7 @@ cat >"$target" <<'JSON'
   }
 }
 JSON
-python3 -I "$script" "$target" "$payload"
+run_bun "$script" "$target" "$payload"
 jq -e '
   .fastWorktreeCheckout == true
   and .providerInstances.codex.driver == "codex"
@@ -73,12 +81,12 @@ jq -e '
 
 # 3. 不正 JSON は上書きしない
 printf '{bad json' >"$tmp/bad.json"
-python3 -I "$script" "$tmp/bad.json" "$payload" 2>/dev/null
+run_bun "$script" "$tmp/bad.json" "$payload" 2>/dev/null
 [ "$(cat "$tmp/bad.json")" = '{bad json' ]
 
 # 4. symlink は拒否
 ln -s "$target" "$tmp/link.json"
-if python3 -I "$script" "$tmp/link.json" "$payload" 2>/dev/null; then
+if run_bun "$script" "$tmp/link.json" "$payload" 2>/dev/null; then
   echo "FAIL: symlink target was accepted" >&2
   exit 1
 fi
