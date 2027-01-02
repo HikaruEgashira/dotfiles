@@ -17,7 +17,6 @@ set -euo pipefail
 TARGET_PCT=${TARGET_PCT:-10}
 CACHE_AGE_DAYS=30
 TRASH_AGE_DAYS=7
-ARCHIVE_BUCKET=${ARCHIVE_BUCKET:-hikae-archive-951872725222}
 PODMAN_MACHINE=
 EMPTY_TRASH=0
 PODMAN_PRUNE=0
@@ -33,7 +32,7 @@ usage: disk-maintenance.sh [-n|--dry-run] [--days N] [--target PCT] [--podman-ma
   --empty-trash        ゴミ箱に移してから 7 日以上の項目を削除する
   --podman-prune       停止済みコンテナを含む podman system prune を対話実行する
   --podman-machine N   指定した停止済み podman VM を削除して回収する
-  --archive PATH       HOME 配下の PATH を s3://$ARCHIVE_BUCKET へ退避し、検証後にローカルを消す (環境変数 ARCHIVE_BUCKET)
+  --archive PATH       HOME 配下の PATH を S3 へ退避し、検証後にローカルを消す (環境変数 ARCHIVE_BUCKET 必須)
 USAGE
   exit "${1:-0}"
 }
@@ -70,6 +69,15 @@ while [ $# -gt 0 ]; do
 done
 
 if ((EMPTY_TRASH + PODMAN_PRUNE + (${#ARCHIVE_PATH} > 0) + (${#PODMAN_MACHINE} > 0) > 1)); then usage 1; fi
+
+if [ -n "$ARCHIVE_PATH" ]; then
+  case "${ARCHIVE_BUCKET:-}" in
+  '' | */* | *[[:space:]]* | hikae-archive-951872725222)
+    echo "ARCHIVE_BUCKET に廃止済みの退避先以外の S3 バケット名を指定してください" >&2
+    exit 1
+    ;;
+  esac
+fi
 
 for n in "$CACHE_AGE_DAYS" "$TARGET_PCT"; do
   case "$n" in

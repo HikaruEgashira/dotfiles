@@ -811,13 +811,14 @@ sudo softwareupdate --install '<Label>' --restart   # <Label> は上の一覧の
 
 ### 7.2 S3 への退避 (`--archive`)
 
-bucket は `hikae-archive-951872725222` (iac-aws `projects/other/archive.tf`)。CLI の default profile (ReadOnlyAccess) に `PutObject` 系だけ bucket policy で足してあり、削除は `hikae-admin-sso` でしかできない。object は GLACIER_IR (即時取得、$4/TB/月)、key は `<hostname>/<HOME からの相対 path>`、directory は `.tar.zst` に固めて置く。
+退避先の既定値はない。読み書きできる S3 バケット名を環境変数 `ARCHIVE_BUCKET` に指定する。`--dry-run` を含め、未設定・空文字・廃止済みの旧バケット名・パス付きの値は処理開始前に拒否する。object は GLACIER_IR (即時取得、$4/TB/月)、key は `<hostname>/<HOME からの相対 path>`、directory は `.tar.zst` に固めて置く。
 
 ```sh
-aws sso login --sso-session hikae                                  # 90 日毎 (4.9)
+: "${ARCHIVE_BUCKET:?退避先のバケット名を環境変数に設定}"
+aws sso login --sso-session hikae
 ~/dotfiles/scripts/disk-maintenance.sh --archive ~/.local/share/artex/import/opt-artex.tar.zst
-aws s3 ls s3://hikae-archive-951872725222/ --recursive             # 一覧
-aws s3 cp s3://hikae-archive-951872725222/<key> ./                 # 戻す (GLACIER_IR は restore 不要)
+aws s3 ls "s3://$ARCHIVE_BUCKET/" --recursive             # 一覧
+aws s3 cp "s3://$ARCHIVE_BUCKET/${key:?復元するキーを指定}" ./                 # 戻す (GLACIER_IR は restore 不要)
 ```
 
 upload 後に `head-object` の `ContentLength` と `x-amz-meta-sha256` を手元の値と照合する。さらに S3 本体を読み戻し、転送後の元データも再度 SHA-256 を計算して、すべて一致した場合にローカルを消す。読み戻しには取得料金がかかる。ディレクトリは書き込みを止めてから退避する。SSO セッションが要るので launchd からは走らせず、ladder は候補を report に出すだけに留める。
