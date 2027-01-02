@@ -258,7 +258,7 @@ if bash "$script" --days abc >/dev/null 2>&1; then
 fi
 
 # --archive の dry-run は S3 に触れず、source を残す
-out=$(TARGET_PCT=100 bash "$script" --dry-run --archive "$codex_workspaces/2000-01-01")
+out=$(ARCHIVE_BUCKET=test-archive TARGET_PCT=100 bash "$script" --dry-run --archive "$codex_workspaces/2000-01-01")
 grep -Fq "[dry-run] $codex_workspaces/2000-01-01" <<<"$out" || fail "archive dry-run が候補を表示しない"
 [ -d "$codex_workspaces/2000-01-01" ] || fail "archive dry-run が source を削除した"
 

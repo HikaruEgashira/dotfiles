@@ -8,6 +8,7 @@ mkdir -p "$HOME" "$tmp/bin" "$tmp/outside"
 cat >"$tmp/bin/aws" <<'SH'
 #!/bin/sh
 set -eu
+touch "$TMPDIR/aws-called"
 case "$1 $2" in
 'sts get-caller-identity') ;;
 's3 cp')
@@ -20,6 +21,7 @@ case "$1 $2" in
     *) cat "$TMPDIR/object" ;;
     esac
   else
+    case "$4" in s3://test-archive/*) ;; *) exit 1 ;; esac
     [ "$MODE" != upload-error ] || exit 1
     cat "$3" >"$TMPDIR/object"
   fi ;;
@@ -37,7 +39,17 @@ esac
 SH
 chmod +x "$tmp/bin/aws"
 archive() { bash "$root/scripts/disk-maintenance.sh" --archive "$1"; }
-export MODE
+export MODE=ok
+echo original >"$HOME/file"
+unset ARCHIVE_BUCKET
+for bucket in unset '' hikae-archive-951872725222 hikae-archive-951872725222/prefix; do
+  if [ "$bucket" != unset ]; then export ARCHIVE_BUCKET="$bucket"; fi
+  if archive "$HOME/file" 2>"$tmp/error"; then exit 1; fi
+  grep -q ARCHIVE_BUCKET "$tmp/error"
+  [ ! -e "$tmp/aws-called" ]
+  [ "$(cat "$HOME/file")" = original ]
+done
+export ARCHIVE_BUCKET=test-archive
 for MODE in upload-error head-error size sha corrupt read-error changed; do
   echo original >"$HOME/file"
   if archive "$HOME/file"; then exit 1; fi
