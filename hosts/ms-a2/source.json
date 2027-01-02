@@ -1,0 +1,10 @@
+{
+  "repository": "https://github.com/gh-intel/ms-a2.git",
+  "lender": {
+    "region": "ap-northeast-1",
+    "function": "iac-aws-ms-a2-source",
+    "roleArn": "arn:aws:iam::034111987897:role/iac-aws-ms-a2-host",
+    "trustAnchorArn": "arn:aws:rolesanywhere:ap-northeast-1:034111987897:trust-anchor/e8844c15-79e2-4883-a57d-287a37f249f6",
+    "profileArn": "arn:aws:rolesanywhere:ap-northeast-1:034111987897:profile/a8c3d964-4a8d-4555-9953-bf147206fea9"
+  }
+}

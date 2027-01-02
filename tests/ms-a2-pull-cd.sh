@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# hosts/ms-a2/pull-cd.sh の適用・延期・復元を、git と nix と systemd を差し替えて検証する
+# hosts/ms-a2/pull-cd.sh の適用・延期・復元と、repo を読めないときの動きを、git と nix と systemd を差し替えて検証する
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
@@ -17,6 +17,18 @@ case "$*" in
   *rev-parse*) echo new ;;
 esac
 SH
+# 今の世代の ms-a2-source。設定が fallback なら以前の repo を読む
+cat >"$work/bin/ms-a2-source" <<'SH'
+#!/usr/bin/env bash
+if [[ $1 == check ]]; then
+  # 今の世代の道具でも、動いている世代が network を壊していれば読めない
+  [[ ! -e $FAKE/no-token && ! -e $(readlink "$FAKE/current")-breaks-network && ! -e $FAKE/outage ]]
+  exit
+fi
+echo "${MS_A2_SOURCE_CONFIG:-own}" >>"$FAKE/fetched"
+[[ ${MS_A2_SOURCE_CONFIG:-own} == fallback || ! -e $FAKE/unreachable ]]
+SH
+printf '#!/usr/bin/env bash\n' >"$work/bin/sleep"
 cat >"$work/bin/nix" <<'SH'
 #!/usr/bin/env bash
 ln -sfn "$FAKE/new" candidate
@@ -43,13 +55,20 @@ generation() {
   cat >"$dir/bin/switch-to-configuration" <<SH
 #!/usr/bin/env bash
 case "\$1" in test | switch) ln -sfn "$dir" "$work/current" ;; esac
+if [[ \$1 == test ]]; then
+  echo tried >>"$work/tried"
+  [[ ! -e "$work/outage-begins" ]] || touch "$work/outage"
+fi
 SH
-  chmod +x "$dir/sw/bin/nixos-version" "$dir/bin/switch-to-configuration"
+  # shellcheck disable=SC2016
+  printf '#!/usr/bin/env bash\n[[ "$*" == check && ! -e $(readlink "$FAKE/current")-breaks-network && ! -e $FAKE/outage ]]\n' >"$dir/sw/bin/ms-a2-source"
+  chmod +x "$dir"/sw/bin/* "$dir/bin/switch-to-configuration"
   for unit in "${@:2}"; do touch "$dir/etc/systemd/system/$unit"; done
 }
 # 引数は新しい世代が宣言するサービス
 reset() {
-  rm -rf "$work/old" "$work/new" "$work/state"
+  rm -rf "$work/old" "$work/new" "$work/state" "$work/fetched" "$work/unreachable" "$work/tried" "$work/no-token" "$work"/outage* \
+    "$work"/*-breaks-network
   mkdir "$work/state"
   generation old kept.service retired.service
   generation new "$@"
@@ -90,5 +109,77 @@ echo gh-job-1.service >"$work/jobs"
 run || fail "waiting for jobs must succeed"
 on old || fail "jobs: a fresh revision must wait"
 [[ ! -e $work/state/applied ]] || fail "jobs: a fresh revision must wait"
+
+reset kept.service
+touch "$work/unreachable"
+! run || fail "an unreachable repository must fail the run"
+on old || fail "unreachable: the current generation must keep running"
+[[ -z $(find "$work/state" -name rejected -o -name previous -o -name applied) ]] || fail "unreachable: nothing may be recorded"
+[[ $(cat "$work/fetched") == own ]] || fail "unreachable: no other repository may be read"
+
+reset kept.service
+touch "$work/new-breaks-network"
+! run || fail "a generation that cannot fetch must fail"
+on old || fail "cannot fetch: previous generation is not restored"
+[[ $(cat "$work/state/rejected") == new && ! -L $work/state/previous && ! -e $work/state/trial ]] ||
+  fail "cannot fetch: revision must be rejected"
+! run || fail "cannot fetch: a rejected revision must not apply"
+[[ $(grep -c . "$work/tried") == 1 ]] || fail "cannot fetch: a revision that breaks the network must be tried once"
+
+reset kept.service
+printf 'new\nother\n' >"$work/state/rejected-all"
+echo other >"$work/state/rejected"
+! run || fail "every rejected revision must stay rejected, not only the last one"
+[[ ! -e $work/tried ]] || fail "every rejected revision must stay rejected, not only the last one"
+
+reset kept.service
+echo first >"$work/state/rejected"
+echo gh-runner-dispatcher.service >"$work/down"
+! run || fail "a failed health check must fail the run"
+[[ $(tr '\n' ' ' <"$work/state/rejected-all") == "first new " ]] || fail "a former rejection must be kept"
+
+reset kept.service
+touch "$work/no-token"
+! run || fail "no token: the run must fail"
+on old || fail "no token: the current generation must keep running"
+[[ ! -e $work/tried && ! -e $work/state/rejected && ! -e $work/state/trial ]] || fail "no token: nothing may be tried or recorded"
+rm "$work/no-token"
+run || fail "no token: the next run must apply"
+
+reset kept.service
+touch "$work/outage-begins"
+! run || fail "an outage must fail the run"
+on old || fail "outage: previous generation is not restored"
+[[ ! -e $work/state/rejected && ! -L $work/state/previous ]] || fail "outage: revision must be tried again"
+rm "$work"/outage*
+run || fail "outage: the next run must apply"
+on new || fail "outage: the next run must apply"
+[[ ! -e $work/state/trial ]] || fail "outage: an applied revision has no trial"
+
+# 障害が試行のたびに重なっても、または試行がホストごと止めても、同じ commit の適用は 3 回で終わる
+reset kept.service
+touch "$work/outage-begins"
+for _ in {1..5}; do
+  rm -f "$work/outage"
+  ! run || fail "limit: the run must fail"
+done
+on old || fail "limit: previous generation is not restored"
+[[ $(grep -c . "$work/tried") == 3 && $(cat "$work/state/rejected") == new ]] || fail "limit: three trials must be the last"
+
+reset kept.service
+rm "$work/new/sw/bin/ms-a2-source"
+run || fail "a former repository's generation must apply"
+on new || fail "a former repository's generation must apply"
+
+# 中継の世代は、この repo を読めるようになるまで以前の repo に従う
+export MS_A2_FALLBACK_SOURCE=fallback
+reset kept.service
+touch "$work/unreachable" "$work/new-breaks-network" "$work/no-token"
+run || fail "fallback: the former repository must apply"
+on new || fail "fallback: the former repository must apply"
+[[ $(tr '\n' ' ' <"$work/fetched") == "own fallback " ]] || fail "fallback: this repository must be tried first"
+reset kept.service
+run || fail "fallback: a readable repository must apply"
+[[ $(cat "$work/fetched") == own ]] || fail "fallback: a readable repository must not fall back"
 
 echo "ok: ms-a2 pull-cd"
